@@ -26,10 +26,14 @@ renderer.setPixelRatio(TEST ? 1 : Math.min(devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 
 const scene = new THREE.Scene();
-scene.add(new THREE.AmbientLight(0xfff4f0, 1.55));
-const sun = new THREE.DirectionalLight(0xffffff, 1.9);
-sun.position.set(-1.6, 2.6, 3);
+scene.add(new THREE.AmbientLight(0xfff5f1, 1.52));
+const sun = new THREE.DirectionalLight(0xffffff, 1.85);
+sun.position.set(-1.6, 2.6, 3.0);
 scene.add(sun);
+// Gentle cool-rose rim light from behind to separate silver hair & dark skirt
+const rimLight = new THREE.DirectionalLight(0xf6eef8, 0.45);
+rimLight.position.set(1.8, 1.6, -2.5);
+scene.add(rimLight);
 
 const shiori = buildShiori();
 scene.add(shiori.root);
@@ -42,12 +46,13 @@ shiori.springs.reset();
   c.width = c.height = 128;
   const ctx = c.getContext('2d')!;
   const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
-  g.addColorStop(0, 'rgba(90,30,40,0.38)');
-  g.addColorStop(1, 'rgba(90,30,40,0)');
+  g.addColorStop(0, 'rgba(88, 28, 40, 0.34)');
+  g.addColorStop(0.65, 'rgba(88, 28, 40, 0.12)');
+  g.addColorStop(1, 'rgba(88, 28, 40, 0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
   const shadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.1, 1.1),
+    new THREE.PlaneGeometry(1.15, 1.15),
     new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }),
   );
   shadow.rotation.x = -Math.PI / 2;
@@ -65,24 +70,36 @@ const views: Record<string, { yaw: number; target: [number, number, number]; hei
   left35: { yaw: -35, target: [0, 0.8, 0], height: 1.95, width: 1.25 },
   side: { yaw: 90, target: [0, 0.8, 0], height: 1.95, width: 1.25 },
   back: { yaw: 180, target: [0, 0.8, 0], height: 1.95, width: 1.25 },
-  face: { yaw: 0, target: [0, 1.5, 0], height: 0.52, width: 0.5 },
+  face: { yaw: 0, target: [0, 1.485, 0.01], height: 0.55, width: 0.52 },
   bust: { yaw: 0, target: [0, 1.32, 0], height: 0.95, width: 0.8 },
 };
-let view = views[params.get('view') ?? 'front'] ?? views.front;
+let currentViewName = params.get('view') ?? 'front';
+let view = views[currentViewName] ?? views.front;
 const controls = new OrbitControls(camera, canvas);
 controls.enablePan = false;
 controls.enableDamping = !TEST;
-controls.minDistance = 1.2;
+controls.minDistance = 0.85;
 controls.maxDistance = 9;
 controls.maxPolarAngle = Math.PI * 0.55;
+
+function syncViewButtons() {
+  document.querySelectorAll<HTMLButtonElement>('#view-switch button').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.view === currentViewName);
+  });
+}
 
 function frameView() {
   const tan = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
   const dist = Math.max(view.height / 2 / tan, view.width / 2 / (tan * camera.aspect));
   const yaw = THREE.MathUtils.degToRad(view.yaw);
   controls.target.set(...view.target);
-  camera.position.set(view.target[0] + Math.sin(yaw) * dist, view.target[1] + 0.06 * dist, view.target[2] + Math.cos(yaw) * dist);
+  camera.position.set(
+    view.target[0] + Math.sin(yaw) * dist,
+    view.target[1] + 0.05 * dist,
+    view.target[2] + Math.cos(yaw) * dist,
+  );
   controls.update();
+  syncViewButtons();
 }
 
 function resize() {
@@ -96,7 +113,27 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
-// ───────────── UI: action buttons and speech bubble ─────────────
+// ───────────── UI: crisp SVG action icons, dock, HUD, and speech bubble ─────────────
+const ACTION_ICONS: Record<string, string> = {
+  wave: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 11.5V6.5a1.2 1.2 0 1 1 2.4 0v3.5m0-3.5V4.8a1.2 1.2 0 1 1 2.4 0v5.2m0-4.5a1.2 1.2 0 1 1 2.4 0v4.8m0-3.2a1.2 1.2 0 1 1 2.4 0v4.4c0 3.2-2.2 5.2-5 5.2-2.5 0-4.4-1.5-5.3-3.9l-1-2.5a1.2 1.2 0 0 1 2.1-1.1l1.2 1.8"/></svg>',
+  bow: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5.5" r="2.5"/><path d="M4.5 15.5c1-3.4 3.1-5 5.5-5s4.5 1.6 5.5 5"/><path d="M7.5 15.5h5"/></svg>',
+  peek: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 10s2.8-4.5 7.5-4.5S17.5 10 17.5 10s-2.8 4.5-7.5 4.5S2.5 10 2.5 10Z"/><circle cx="10" cy="10" r="2.2"/></svg>',
+  read: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.2A2.2 2.2 0 0 1 5.2 3H10v13.5H5.2A2.2 2.2 0 0 0 3 18.5V5.2Z"/><path d="M17 5.2A2.2 2.2 0 0 0 14.8 3H10v13.5h4.8a2.2 2.2 0 0 1 2.2 2V5.2Z"/></svg>',
+  twirl: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 7.5A6 6 0 1 0 16 11"/><path d="M13.5 7.5h2.5V5"/></svg>',
+  jump: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3l1.8 4.4L16.5 9l-4.7 1.6L10 15l-1.8-4.4L3.5 9l4.7-1.6L10 3Z"/></svg>',
+  think: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 7.5a2.6 2.6 0 0 1 4.9 1.2c0 1.6-2.5 2-2.5 3.6"/><circle cx="10" cy="15.3" r="0.8" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="7.5"/></svg>',
+};
+
+const ACTION_LABELS: Record<string, string> = {
+  wave: 'Wave',
+  bow: 'Bow',
+  peek: 'Peek',
+  read: 'Read',
+  twirl: 'Twirl',
+  jump: 'Hop',
+  think: 'Think',
+};
+
 const animator = new Animator(shiori, random, !params.has('still'));
 const bubble = document.querySelector<HTMLDivElement>('#bubble')!;
 animator.onSay = (text) => {
@@ -105,22 +142,78 @@ animator.onSay = (text) => {
 };
 
 const nav = document.querySelector<HTMLElement>('#actions')!;
+const actionButtons = new Map<string, HTMLButtonElement>();
 for (const [name, action] of Object.entries(actions)) {
   if (action.hidden) continue;
   const button = document.createElement('button');
-  button.textContent = action.label;
+  button.type = 'button';
   button.dataset.action = name;
-  button.addEventListener('click', () => animator.play(name));
+  const icon = ACTION_ICONS[name];
+  const cleanLabel = ACTION_LABELS[name] ?? action.label.replace(/^\S+\s+/, '');
+  if (icon) {
+    const iconSpan = document.createElement('span');
+    iconSpan.className = 'act-icon';
+    iconSpan.setAttribute('aria-hidden', 'true');
+    iconSpan.innerHTML = icon;
+    const textSpan = document.createElement('span');
+    textSpan.textContent = cleanLabel;
+    button.append(iconSpan, textSpan);
+  } else {
+    button.textContent = cleanLabel;
+  }
+  button.addEventListener('click', () => {
+    animator.play(name);
+    syncHudState();
+  });
   nav.append(button);
+  actionButtons.set(name, button);
+}
+
+// Wire top-right view switcher & expression switcher
+document.querySelectorAll<HTMLButtonElement>('#view-switch button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const v = btn.dataset.view;
+    if (v && views[v]) {
+      currentViewName = v;
+      view = views[v];
+      frameView();
+    }
+  });
+});
+
+document.querySelectorAll<HTMLButtonElement>('#expr-switch button').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const expr = btn.dataset.expr;
+    if (expr) {
+      animator.setExpression(expr);
+      syncHudState();
+    }
+  });
+});
+
+let lastHudAction = '';
+let lastHudExpr = '';
+function syncHudState() {
+  if (animator.current !== lastHudAction) {
+    lastHudAction = animator.current;
+    for (const [name, btn] of actionButtons) {
+      btn.classList.toggle('is-playing', name === lastHudAction);
+    }
+  }
+  if (animator.expressionName !== lastHudExpr) {
+    lastHudExpr = animator.expressionName;
+    document.querySelectorAll<HTMLButtonElement>('#expr-switch button').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.dataset.expr === lastHudExpr);
+    });
+  }
 }
 
 const headWorld = new THREE.Vector3();
 function placeBubble() {
   if (bubble.hidden) return;
   shiori.bones.head.getWorldPosition(headWorld);
-  headWorld.y += 0.33;
+  headWorld.y += 0.34;
   headWorld.project(camera);
-  // Keep the whole bubble on screen (it hangs above the anchor point).
   const halfW = bubble.offsetWidth / 2 + 8;
   const x = THREE.MathUtils.clamp(((headWorld.x + 1) / 2) * innerWidth, halfW, Math.max(halfW, innerWidth - halfW));
   const y = Math.max(((1 - headWorld.y) / 2) * innerHeight, bubble.offsetHeight + 70);
@@ -138,7 +231,7 @@ function toNdc(e: PointerEvent) {
 }
 
 addEventListener('pointermove', (e) => {
-  if (TEST) return; // tests drive the look target through __shiori.lookAt
+  if (TEST) return;
   toNdc(e);
   shiori.bones.head.getWorldPosition(headWorld).project(camera);
   animator.setLook((pointer.x - headWorld.x) * 1.4, (pointer.y - headWorld.y) * 1.4);
@@ -147,7 +240,7 @@ canvas.addEventListener('pointerdown', (e) => (downAt = { x: e.clientX, y: e.cli
 canvas.addEventListener('pointerup', (e) => {
   const wasClick = downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) < 6;
   downAt = null;
-  if (!wasClick) return; // it was an orbit drag
+  if (!wasClick) return;
   toNdc(e);
   raycaster.setFromCamera(pointer, camera);
   if (raycaster.intersectObjects(shiori.pickables, false).length > 0) animator.play('poke');
@@ -162,6 +255,7 @@ let ready = false;
 function render() {
   controls.update();
   placeBubble();
+  syncHudState();
   renderer.render(scene, camera);
 }
 
@@ -195,11 +289,10 @@ function pixelStats() {
   let red = 0;
   let dark = 0;
   let white = 0;
-  // Bounds of the character in 0..1 of the canvas (y measured from the top).
   const bounds = { left: 1, right: 0, top: 1, bottom: 0 };
   for (let i = 0; i < px.length; i += 4) {
     const [r, g, b, a] = [px[i], px[i + 1], px[i + 2], px[i + 3]];
-    if (a < 250) continue; // background and the soft floor shadow
+    if (a < 250) continue;
     covered++;
     const x = ((i / 4) % w) / w;
     const y = 1 - Math.floor(i / 4 / w) / h;
@@ -214,12 +307,21 @@ function pixelStats() {
     else if (spread < 22 && r > 130) grey++;
   }
   const total = w * h;
-  return { coverage: covered / total, grey: grey / total, red: red / total, dark: dark / total, white: white / total, bounds };
+  return {
+    coverage: covered / total,
+    grey: grey / total,
+    red: red / total,
+    dark: dark / total,
+    white: white / total,
+    bounds,
+  };
 }
 
 if (TEST) {
   const worldPositions = (nodes: Record<string, THREE.Object3D>) =>
-    Object.fromEntries(Object.entries(nodes).map(([name, node]) => [name, node.getWorldPosition(new THREE.Vector3()).toArray()]));
+    Object.fromEntries(
+      Object.entries(nodes).map(([name, node]) => [name, node.getWorldPosition(new THREE.Vector3()).toArray()]),
+    );
   Object.assign(window, {
     __shiori: {
       get ready() {
@@ -255,20 +357,23 @@ if (TEST) {
       },
       actions: Object.keys(actions),
       play: (name: string) => animator.play(name),
-      setExpression: (name: string) => animator.setExpression(name),
+      setExpression: (name: string) => { const ok = animator.setExpression(name); syncHudState(); return ok; },
       blink: () => animator.forceBlink(),
       lookAt: (x: number, y: number) => animator.setLook(x, y),
       pause: (value = true) => (paused = value),
       advance,
-      /** Restart the current action and jump to `t` seconds into it. */
       setTime: (t: number) => {
         paused = true;
         animator.play(animator.current);
         advance(t);
       },
       setView: (name: string) => {
-        view = views[name] ?? view;
+        if (views[name]) {
+          currentViewName = name;
+          view = views[name];
+        }
         frameView();
+        syncHudState();
         render();
       },
       pixelStats,
