@@ -3,18 +3,52 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Shirogane Shiori 3D</title>
+    <title>白金栞 · Shirogane Shiori 3D</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <div class="bg-ornament" aria-hidden="true"></div>
     <canvas id="stage"></canvas>
-    <header>
-      <span class="club">HEDSPI NICHIBU</span>
-      <h1>白金栞 <small>Shirogane Shiori</small></h1>
+
+    <header class="brand">
+      <div class="club-row">
+        <span class="club">
+          <svg class="crane-icon" viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+            <path d="M21 4L13.2 10.6L9.4 5.5L8.2 11.4L2.5 14.2L9.2 15.2L11.8 20L14.2 14.3L21 4Z" />
+          </svg>
+          HEDSPI NICHIBU
+        </span>
+        <span class="meta-tag">GEN 20 · 白鶴</span>
+      </div>
+      <h1>
+        <span class="kanji">白金栞</span>
+        <small>Shirogane Shiori</small>
+      </h1>
     </header>
+
+    <aside id="hud" aria-label="Viewer controls">
+      <div class="hud-group" id="view-switch" role="group" aria-label="Camera view">
+        <button type="button" data-view="front" class="is-active">Full</button>
+        <button type="button" data-view="bust">Bust</button>
+        <button type="button" data-view="face">Face</button>
+      </div>
+      <div class="hud-group hud-exprs" id="expr-switch" role="group" aria-label="Expression">
+        <button type="button" data-expr="calm" class="is-active" title="Calm">Calm</button>
+        <button type="button" data-expr="happy" title="Happy">Happy</button>
+        <button type="button" data-expr="smug" title="Smug">Smug</button>
+        <button type="button" data-expr="shy" title="Shy">Shy</button>
+        <button type="button" data-expr="surprised" title="Surprised">Wow</button>
+        <button type="button" data-expr="sleepy" title="Sleepy">Sleepy</button>
+      </div>
+      <p id="hint">Kéo để xoay · Bấm vào Shiori</p>
+    </aside>
+
     <div id="bubble" hidden></div>
-    <nav id="actions" aria-label="Actions"></nav>
-    <p id="hint">Kéo để xoay · Bấm vào Shiori</p>
+
+    <div class="dock-wrap">
+      <nav id="actions" aria-label="Actions"></nav>
+    </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
