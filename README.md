@@ -1,7 +1,7 @@
 # Shiori 3D
 
-A code-only 3D proof of concept of **Shirogane Shiori (白金栞)**, the HEDSPI Nichibu mascot.
-There are no model files: every part is three.js code, built with the
+A 3D web viewer of **Shirogane Shiori (白金栞)**, the HEDSPI Nichibu mascot.
+The default model has no model files: every part is three.js code, built with the
 [img2threejs](https://github.com/img2threejs/img2threejs) method (reference image → named bone
 tree → parts → render-against-reference review).
 
@@ -41,6 +41,31 @@ Visual baselines live in `tests/shiori.spec.ts-snapshots/`. After an intended ar
 the new renders, then run `pnpm test:e2e --update-snapshots`.
 
 The fps test needs a real GPU: `PERF=1 pnpm test:e2e --headed -g performance`.
+
+## VRM model (`?model=vrm`)
+
+`?model=vrm` loads `public/models/shiori.vrm` with [@pixiv/three-vrm](https://github.com/pixiv/three-vrm)
+instead of the code-only model. `src/vrm/vrmShiori.ts` maps it onto the same interface, so the
+animator, actions, expressions, look-at and spring tests drive both models. `?vrm=<url>` loads another file.
+
+The model was made in two steps:
+
+1. A base model in VRoid Studio (`shiori-base.vrm`, not in this repository).
+2. `blender/build.py`, run headless in Blender 4.5 with the
+   [VRM Add-on for Blender](https://github.com/saturday06/VRM-Addon-for-Blender), edits it to match
+   the reference art: outfit colours, high-waisted skirt, pleated underskirt, flared sleeves,
+   layered hair with dark under-tips, silver brows, braid bead, nose plaster, book, springs and
+   colliders.
+
+```sh
+blender -b -P blender/build.py -- shiori-base.vrm public/models/shiori.vrm /tmp/shiori-debug
+```
+
+## Licence
+
+The source code is MIT (see `LICENSE`). The VRM model is **not**: it is all rights reserved by
+HEDSPI Nichibu, with no redistribution and no modification (see `public/models/LICENSE.md`).
+The art in `refs/` belongs to the club.
 
 ## Reference art
 
