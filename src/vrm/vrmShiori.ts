@@ -1,0 +1,233 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
+import type { FaceState } from '../shiori/face';
+import type { Shiori } from '../shiori/model';
+
+/**
+ * Loads the Blender-made VRM and gives it the same interface as the code-only model,
+ * so the existing Animator, actions and UI drive it unchanged.
+ *
+ * The animator writes Euler poses onto proxy bones whose bind pose has the arms down.
+ * VRM normalized bones have identity rest rotations in a T-pose, so every frame the
+ * proxies are copied onto the normalized bones with an arm-down offset.
+ */
+
+/** Animator bone name → VRM humanoid bone. */
+const BONE_MAP: Record<string, VRMHumanBoneName> = {
+  hips: 'hips',
+  spine: 'spine',
+  chest: 'chest',
+  neck: 'neck',
+  head: 'head',
+  upperArmL: 'leftUpperArm',
+  forearmL: 'leftLowerArm',
+  handL: 'leftHand',
+  upperArmR: 'rightUpperArm',
+  forearmR: 'rightLowerArm',
+  handR: 'rightHand',
+  thighL: 'leftUpperLeg',
+  shinL: 'leftLowerLeg',
+  footL: 'leftFoot',
+  thighR: 'rightUpperLeg',
+  shinR: 'rightLowerLeg',
+  footR: 'rightFoot',
+};
+
+// Turns a T-pose arm (her left along +X, her right along −X) down along −Y.
+const Z = new THREE.Vector3(0, 0, 1);
+const ARM_DOWN = {
+  L: new THREE.Quaternion().setFromAxisAngle(Z, -Math.PI / 2),
+  R: new THREE.Quaternion().setFromAxisAngle(Z, Math.PI / 2),
+};
+const ARM_UP = { L: ARM_DOWN.L.clone().invert(), R: ARM_DOWN.R.clone().invert() };
+
+/** Same offset as the code-only book bone, in the arm-down hand frame. */
+const BOOK_OFFSET = new THREE.Vector3(0.014, -0.062, 0.04);
+const BOOK_NODE = 'J_Adj_L_Book';
+
+/** Animator expression → VRM expression weights. Blink and mouth are added per frame. */
+const EXPRESSION_WEIGHTS: Record<string, Record<string, number>> = {
+  calm: { relaxed: 0.15 },
+  happy: { happy: 1 },
+  smug: { relaxed: 0.75 },
+  surprised: { surprised: 1 },
+  shy: { happy: 0.3, sad: 0.25 },
+  sleepy: { relaxed: 0.4, blink: 0.75 },
+};
+
+class VrmFace {
+  readonly state: FaceState = { eyeOpen: 1, eye: 'normal', mouth: 'smile', mouthOpen: 0, blush: 0, lookX: 0, lookY: 0 };
+  constructor(private vrm: VRM) {}
+
+  set(expr: Partial<FaceState>) {
+    Object.assign(this.state, expr);
+  }
+
+  /** Writes the state to VRM expressions and look-at; vrm.update() applies them. */
+  redraw() {
+    const em = this.vrm.expressionManager;
+    if (em) {
+      const { eye, mouth } = this.state;
+      const name = eye === 'normal' ? (mouth === 'flat' ? 'shy' : 'calm') : eye === 'closed' ? 'sleepy' : eye;
+      const want = { ...(EXPRESSION_WEIGHTS[name] ?? {}) };
+      want.blink = Math.max(want.blink ?? 0, 1 - this.state.eyeOpen);
+      want.aa = this.state.mouthOpen * 0.8;
+      for (const name of ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'blink']) em.setValue(name, want[name] ?? 0);
+    }
+    const lookAt = this.vrm.lookAt;
+    if (lookAt) {
+      lookAt.yaw = this.state.lookX * 22;
+      lookAt.pitch = this.state.lookY * 14;
+    }
+  }
+}
+
+export class VrmSprings {
+  constructor(private vrm: VRM, private beforeUpdate: () => void) {}
+
+  update(dt: number) {
+    this.beforeUpdate();
+    this.vrm.update(Math.min(dt, 1 / 30));
+  }
+
+  reset() {
+    this.beforeUpdate();
+    this.vrm.update(0);
+    this.vrm.scene.updateMatrixWorld(true);
+    this.vrm.springBoneManager?.setInitState();
+  }
+
+  /** The last joint of every chain, like the code-only model's chain tips. */
+  private ends() {
+    const joints = [...(this.vrm.springBoneManager?.joints ?? [])];
+    const bones = new Set(joints.map((j) => j.bone));
+    return joints.filter((j) => !j.bone.children.some((c) => bones.has(c)));
+  }
+
+  /** World position of every chain end, by bone name (for tests). */
+  tips(): Record<string, THREE.Vector3> {
+    const out: Record<string, THREE.Vector3> = {};
+    for (const j of this.ends()) out[j.bone.name] = (j.child ?? j.bone).getWorldPosition(new THREE.Vector3());
+    return out;
+  }
+
+  /** Deepest overlap in metres between a chain end and its colliders; 0 or less means none. */
+  maxPenetration(): number {
+    return Math.max(...Object.values(this.penetrations()));
+  }
+
+  /** Overlap per chain end, by bone name. */
+  penetrations(): Record<string, number> {
+    const out: Record<string, number> = {};
+    const pos = new THREE.Vector3();
+    const dir = new THREE.Vector3();
+    for (const j of this.ends()) {
+      // Collisions act on a joint's tail: its child bone, or the bone itself at the end of a chain.
+      (j.child ?? j.bone).getWorldPosition(pos);
+      for (const group of j.colliderGroups) {
+        for (const col of group.colliders) {
+          const d = -col.shape.calculateCollision(col.matrixWorld, pos, j.settings.hitRadius, dir);
+          out[j.bone.name] = Math.max(out[j.bone.name] ?? -Infinity, d);
+        }
+      }
+    }
+    return out;
+  }
+}
+
+export interface VrmShiori extends Shiori {
+  vrm: VRM;
+}
+
+export async function loadVrmShiori(url: string): Promise<VrmShiori> {
+  const loader = new GLTFLoader();
+  loader.register((parser) => new VRMLoaderPlugin(parser));
+  const gltf = await loader.loadAsync(url);
+  const vrm = gltf.userData.vrm as VRM;
+  VRMUtils.removeUnnecessaryVertices(vrm.scene);
+  VRMUtils.combineSkeletons(vrm.scene);
+  VRMUtils.rotateVRM0(vrm);
+  vrm.scene.traverse((o) => (o.frustumCulled = false));
+
+  const root = new THREE.Group();
+  root.name = 'shiori-vrm';
+  root.add(vrm.scene);
+
+  // Proxy bones: plain nodes the animator turns, in the code-only model's conventions.
+  const bones: Record<string, THREE.Object3D> = {};
+  for (const name of [...Object.keys(BONE_MAP), 'book']) {
+    bones[name] = new THREE.Object3D();
+    bones[name].name = name;
+  }
+  // The look-at test hook reads head and neck; place them where the VRM bones are.
+  const humanoid = vrm.humanoid;
+  const node = (name: string) => humanoid.getNormalizedBoneNode(BONE_MAP[name])!;
+  const bookNode = vrm.scene.getObjectByName(BOOK_NODE) ?? null;
+  const handL = humanoid.getNormalizedBoneNode('leftHand')!;
+
+  const q = new THREE.Quaternion();
+  const tmp = new THREE.Matrix4();
+  const parentInv = new THREE.Matrix4();
+  /** The code-only model's book frame: arm-down hand frame · offset · book pose. */
+  const bookFrame = (euler: THREE.Euler, target: THREE.Matrix4) =>
+    target
+      .copy(handL.matrixWorld)
+      .multiply(tmp.makeRotationFromQuaternion(ARM_UP.L))
+      .multiply(tmp.makeTranslation(BOOK_OFFSET))
+      .multiply(tmp.makeRotationFromEuler(euler));
+  // The book mesh is authored in that frame at rest, so book = frame(now) · frame(rest)⁻¹ · bone(rest).
+  vrm.scene.updateMatrixWorld(true);
+  const restToBook = new THREE.Matrix4();
+  if (bookNode) restToBook.copy(bookFrame(new THREE.Euler(), new THREE.Matrix4()).invert().multiply(bookNode.matrixWorld));
+  const bookWorld = new THREE.Matrix4();
+
+  const syncPose = () => {
+    for (const [name, target] of Object.entries(BONE_MAP)) {
+      const proxy = bones[name];
+      const bone = humanoid.getNormalizedBoneNode(target);
+      if (!bone) continue;
+      q.setFromEuler(proxy.rotation);
+      const side = name.endsWith('L') ? 'L' : 'R';
+      if (name.startsWith('upperArm')) bone.quaternion.copy(q).multiply(ARM_DOWN[side]);
+      else if (name.startsWith('forearm') || name.startsWith('hand')) bone.quaternion.copy(ARM_UP[side]).multiply(q).multiply(ARM_DOWN[side]);
+      else bone.quaternion.copy(q);
+    }
+    if (bookNode?.parent) {
+      vrm.scene.updateMatrixWorld(true);
+      bookFrame(bones.book.rotation, bookWorld).multiply(restToBook);
+      parentInv.copy(bookNode.parent.matrixWorld).invert();
+      tmp.multiplyMatrices(parentInv, bookWorld);
+      tmp.decompose(bookNode.position, bookNode.quaternion, bookNode.scale);
+    }
+  };
+
+  const face = new VrmFace(vrm);
+  const springs = new VrmSprings(vrm, () => {
+    syncPose();
+    face.redraw();
+  });
+
+  // Head and neck proxies follow the real bones, so world-position hooks and the bubble work.
+  for (const name of Object.keys(BONE_MAP)) {
+    const real = node(name);
+    const proxy = bones[name];
+    proxy.getWorldPosition = (target: THREE.Vector3) => real.getWorldPosition(target);
+  }
+
+  const pickables: THREE.Object3D[] = [];
+  vrm.scene.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) pickables.push(o);
+  });
+
+  root.updateMatrixWorld(true);
+  return {
+    vrm,
+    root,
+    bones,
+    face: face as unknown as Shiori['face'],
+    springs: springs as unknown as Shiori['springs'],
+    book: { front: new THREE.Object3D(), back: new THREE.Object3D() },
+    pickables,
+  };
+}
