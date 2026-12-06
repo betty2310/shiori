@@ -3,9 +3,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Animator } from './animator';
 import { actions } from './shiori/actions';
 import { buildShiori } from './shiori/model';
+import type { VrmShiori, VrmSprings } from './vrm/vrmShiori';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
+// ?model=vrm loads the Blender-made VRM (public/models/shiori.vrm, or ?vrm=<url>); the default is the code-only model.
+const MODEL = params.get('model') === 'vrm' ? 'vrm' : 'code';
 const FIXED_DT = 1 / 60;
 
 /** Seeded random (mulberry32), so blink times repeat in test mode. */
@@ -35,7 +38,12 @@ const rimLight = new THREE.DirectionalLight(0xf6eef8, 0.45);
 rimLight.position.set(1.8, 1.6, -2.5);
 scene.add(rimLight);
 
-const shiori = buildShiori();
+const shiori =
+  // Loaded on demand, so the default page does not download three-vrm.
+  MODEL === 'vrm'
+    ? await (await import('./vrm/vrmShiori')).loadVrmShiori(params.get('vrm') ?? 'models/shiori.vrm')
+    : buildShiori();
+document.body.dataset.model = MODEL;
 scene.add(shiori.root);
 scene.updateMatrixWorld(true);
 shiori.springs.reset();
@@ -73,6 +81,11 @@ const views: Record<string, { yaw: number; target: [number, number, number]; hei
   face: { yaw: 0, target: [0, 1.485, 0.01], height: 0.55, width: 0.52 },
   bust: { yaw: 0, target: [0, 1.32, 0], height: 0.95, width: 0.8 },
 };
+// The VRM's head sits about 5 cm higher than the code-only model's.
+if (MODEL === 'vrm') {
+  views.face.target[1] = 1.535;
+  views.bust.target[1] = 1.37;
+}
 let currentViewName = params.get('view') ?? 'front';
 let view = views[currentViewName] ?? views.front;
 const controls = new OrbitControls(camera, canvas);
@@ -348,6 +361,14 @@ if (TEST) {
       },
       get springTips() {
         return Object.fromEntries(Object.entries(shiori.springs.tips()).map(([name, v]) => [name, v.toArray()]));
+      },
+      /** VRM mode only: overlap per chain end, and the current VRM expression weights. */
+      get springPenetrations() {
+        return 'vrm' in shiori ? (shiori.springs as unknown as VrmSprings).penetrations() : null;
+      },
+      get vrmExpressions() {
+        const em = 'vrm' in shiori ? (shiori as VrmShiori).vrm.expressionManager : null;
+        return em ? Object.fromEntries(em.expressions.map((e) => [e.expressionName, e.weight])) : null;
       },
       get springPenetration() {
         return shiori.springs.maxPenetration();
