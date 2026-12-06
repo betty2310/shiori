@@ -1,17 +1,37 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
-import type { FaceState } from '../shiori/face';
-import type { Shiori } from '../shiori/model';
 
 /**
- * Loads the Blender-made VRM and gives it the same interface as the code-only model,
- * so the existing Animator, actions and UI drive it unchanged.
+ * Loads Shirogane Shiori's VRM (made in VRoid Studio, finished by blender/build.py)
+ * and gives the animator a small interface: proxy bones, a face, and springs.
  *
  * The animator writes Euler poses onto proxy bones whose bind pose has the arms down.
  * VRM normalized bones have identity rest rotations in a T-pose, so every frame the
  * proxies are copied onto the normalized bones with an arm-down offset.
  */
+
+export type EyeShape = 'normal' | 'happy' | 'surprised' | 'closed' | 'smug';
+export type MouthShape = 'smile' | 'open' | 'o' | 'flat' | 'smirk';
+
+export interface FaceState {
+  eyeOpen: number; // 0 closed .. 1 open (used by blinking)
+  eye: EyeShape;
+  mouth: MouthShape;
+  mouthOpen: number; // 0..1, for talking
+  lookX: number; // -1..1, viewer-left to viewer-right
+  lookY: number; // -1..1, down to up
+}
+
+/** The animator's expressions, by name. */
+export const expressions: Record<string, Partial<FaceState>> = {
+  calm: { eye: 'normal', mouth: 'smile' },
+  happy: { eye: 'happy', mouth: 'open' },
+  smug: { eye: 'smug', mouth: 'smirk' },
+  surprised: { eye: 'surprised', mouth: 'o' },
+  shy: { eye: 'normal', mouth: 'flat' },
+  sleepy: { eye: 'closed', mouth: 'flat' },
+};
 
 /** Animator bone name → VRM humanoid bone. */
 const BONE_MAP: Record<string, VRMHumanBoneName> = {
@@ -42,7 +62,7 @@ const ARM_DOWN = {
 };
 const ARM_UP = { L: ARM_DOWN.L.clone().invert(), R: ARM_DOWN.R.clone().invert() };
 
-/** Same offset as the code-only book bone, in the arm-down hand frame. */
+/** Where the book sits in the arm-down hand frame (blender/build.py builds it here). */
 const BOOK_OFFSET = new THREE.Vector3(0.014, -0.062, 0.04);
 const BOOK_NODE = 'J_Adj_L_Book';
 
@@ -56,8 +76,8 @@ const EXPRESSION_WEIGHTS: Record<string, Record<string, number>> = {
   sleepy: { relaxed: 0.4, blink: 0.75 },
 };
 
-class VrmFace {
-  readonly state: FaceState = { eyeOpen: 1, eye: 'normal', mouth: 'smile', mouthOpen: 0, blush: 0, lookX: 0, lookY: 0 };
+export class VrmFace {
+  readonly state: FaceState = { eyeOpen: 1, eye: 'normal', mouth: 'smile', mouthOpen: 0, lookX: 0, lookY: 0 };
   constructor(private vrm: VRM) {}
 
   set(expr: Partial<FaceState>) {
@@ -98,7 +118,7 @@ export class VrmSprings {
     this.vrm.springBoneManager?.setInitState();
   }
 
-  /** The last joint of every chain, like the code-only model's chain tips. */
+  /** The last joint of every chain. */
   private ends() {
     const joints = [...(this.vrm.springBoneManager?.joints ?? [])];
     const bones = new Set(joints.map((j) => j.bone));
@@ -136,11 +156,17 @@ export class VrmSprings {
   }
 }
 
-export interface VrmShiori extends Shiori {
+export interface Shiori {
   vrm: VRM;
+  root: THREE.Group;
+  /** Proxy bones that poses turn, by animator name (see BONE_MAP), plus the book. */
+  bones: Record<string, THREE.Object3D>;
+  face: VrmFace;
+  springs: VrmSprings;
+  pickables: THREE.Object3D[];
 }
 
-export async function loadVrmShiori(url: string): Promise<VrmShiori> {
+export async function loadShiori(url: string): Promise<Shiori> {
   const loader = new GLTFLoader();
   loader.register((parser) => new VRMLoaderPlugin(parser));
   const gltf = await loader.loadAsync(url);
@@ -154,7 +180,7 @@ export async function loadVrmShiori(url: string): Promise<VrmShiori> {
   root.name = 'shiori-vrm';
   root.add(vrm.scene);
 
-  // Proxy bones: plain nodes the animator turns, in the code-only model's conventions.
+  // Proxy bones: plain nodes the animator turns, with the arms-down bind pose.
   const bones: Record<string, THREE.Object3D> = {};
   for (const name of [...Object.keys(BONE_MAP), 'book']) {
     bones[name] = new THREE.Object3D();
@@ -169,7 +195,7 @@ export async function loadVrmShiori(url: string): Promise<VrmShiori> {
   const q = new THREE.Quaternion();
   const tmp = new THREE.Matrix4();
   const parentInv = new THREE.Matrix4();
-  /** The code-only model's book frame: arm-down hand frame · offset · book pose. */
+  /** The book frame: arm-down hand frame · offset · book pose. */
   const bookFrame = (euler: THREE.Euler, target: THREE.Matrix4) =>
     target
       .copy(handL.matrixWorld)
@@ -221,13 +247,5 @@ export async function loadVrmShiori(url: string): Promise<VrmShiori> {
   });
 
   root.updateMatrixWorld(true);
-  return {
-    vrm,
-    root,
-    bones,
-    face: face as unknown as Shiori['face'],
-    springs: springs as unknown as Shiori['springs'],
-    book: { front: new THREE.Object3D(), back: new THREE.Object3D() },
-    pickables,
-  };
+  return { vrm, root, bones, face, springs, pickables };
 }

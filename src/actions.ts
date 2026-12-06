@@ -6,7 +6,6 @@
  * pose, so a key with an empty pose means "back to idle". Special channels:
  *   root     [x, y, z]  turns the whole body
  *   rootPos  [x, y, z]  metres, moves the whole body (jumps, bows)
- *   bookOpen [a, 0, 0]  0 = closed .. 1 = fully open
  *
  * Bone names: hips spine chest neck head, upperArmL/R forearmL/R handL/R,
  * thighL/R shinL/R footL/R, book.
@@ -102,10 +101,10 @@ export const actions: Record<string, Action> = {
     label: '📖 Read',
     keys: [
       { t: 0, pose: {} },
-      { t: 0.6, pose: { ...READ, bookOpen: [0, 0, 0] }, face: 'calm' },
-      { t: 1.1, pose: { ...READ, bookOpen: [1, 0, 0] }, say: 'Hán tự... thú vị ghê.' },
-      { t: 3.2, pose: { ...READ, head: [0.32, -0.12, -0.05], bookOpen: [1, 0, 0] } },
-      { t: 3.6, pose: { ...READ, bookOpen: [0, 0, 0] } },
+      { t: 0.6, pose: READ, face: 'calm' },
+      { t: 1.1, pose: READ, say: 'Hán tự... thú vị ghê.' },
+      { t: 3.2, pose: { ...READ, head: [0.32, -0.12, -0.05] } },
+      { t: 3.6, pose: READ },
       { t: 4.1, pose: {}, face: 'calm' },
     ],
   },

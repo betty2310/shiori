@@ -1,14 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Animator } from './animator';
-import { actions } from './shiori/actions';
-import { buildShiori } from './shiori/model';
-import type { VrmShiori, VrmSprings } from './vrm/vrmShiori';
+import { actions } from './actions';
+import { loadShiori } from './model';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
-// ?model=vrm loads the Blender-made VRM (public/models/shiori.vrm, or ?vrm=<url>); the default is the code-only model.
-const MODEL = params.get('model') === 'vrm' ? 'vrm' : 'code';
 const FIXED_DT = 1 / 60;
 
 /** Seeded random (mulberry32), so blink times repeat in test mode. */
@@ -38,12 +35,8 @@ const rimLight = new THREE.DirectionalLight(0xf6eef8, 0.45);
 rimLight.position.set(1.8, 1.6, -2.5);
 scene.add(rimLight);
 
-const shiori =
-  // Loaded on demand, so the default page does not download three-vrm.
-  MODEL === 'vrm'
-    ? await (await import('./vrm/vrmShiori')).loadVrmShiori(params.get('vrm') ?? 'models/shiori.vrm')
-    : buildShiori();
-document.body.dataset.model = MODEL;
+// ?vrm=<url> loads another VRM file instead of public/models/shiori.vrm.
+const shiori = await loadShiori(params.get('vrm') ?? 'models/shiori.vrm');
 scene.add(shiori.root);
 scene.updateMatrixWorld(true);
 shiori.springs.reset();
@@ -78,14 +71,9 @@ const views: Record<string, { yaw: number; target: [number, number, number]; hei
   left35: { yaw: -35, target: [0, 0.8, 0], height: 1.95, width: 1.25 },
   side: { yaw: 90, target: [0, 0.8, 0], height: 1.95, width: 1.25 },
   back: { yaw: 180, target: [0, 0.8, 0], height: 1.95, width: 1.25 },
-  face: { yaw: 0, target: [0, 1.485, 0.01], height: 0.55, width: 0.52 },
-  bust: { yaw: 0, target: [0, 1.32, 0], height: 0.95, width: 0.8 },
+  face: { yaw: 0, target: [0, 1.535, 0.01], height: 0.55, width: 0.52 },
+  bust: { yaw: 0, target: [0, 1.37, 0], height: 0.95, width: 0.8 },
 };
-// The VRM's head sits about 5 cm higher than the code-only model's.
-if (MODEL === 'vrm') {
-  views.face.target[1] = 1.535;
-  views.bust.target[1] = 1.37;
-}
 let currentViewName = params.get('view') ?? 'front';
 let view = views[currentViewName] ?? views.front;
 const controls = new OrbitControls(camera, canvas);
@@ -264,6 +252,7 @@ let paused = params.has('paused');
 let last = performance.now();
 let fps = 60;
 let ready = false;
+let dirty = true;
 
 function render() {
   controls.update();
@@ -277,7 +266,10 @@ function frame(now: number) {
   last = now;
   if (real > 0) fps += (1 / real - fps) * 0.05;
   if (!paused) animator.update(TEST ? FIXED_DT : real);
-  render();
+  // A paused test page draws once per frame at most, after a test steps time or changes the view.
+  // Software WebGL is slow: a draw per step would queue seconds of GPU work for the next test.
+  if (!(TEST && paused) || dirty) render();
+  dirty = false;
   ready = true;
   requestAnimationFrame(frame);
 }
@@ -286,7 +278,7 @@ requestAnimationFrame(frame);
 // ───────────── Test hooks (only with ?test) ─────────────
 function advance(seconds: number) {
   for (let i = 0, n = Math.round(seconds / FIXED_DT); i < n; i++) animator.update(FIXED_DT);
-  render();
+  dirty = true;
 }
 
 /** Reads the rendered canvas: how much of it she covers and which signature colors are present. */
@@ -362,12 +354,12 @@ if (TEST) {
       get springTips() {
         return Object.fromEntries(Object.entries(shiori.springs.tips()).map(([name, v]) => [name, v.toArray()]));
       },
-      /** VRM mode only: overlap per chain end, and the current VRM expression weights. */
+      /** Overlap per chain end, and the current VRM expression weights. */
       get springPenetrations() {
-        return 'vrm' in shiori ? (shiori.springs as unknown as VrmSprings).penetrations() : null;
+        return shiori.springs.penetrations();
       },
       get vrmExpressions() {
-        const em = 'vrm' in shiori ? (shiori as VrmShiori).vrm.expressionManager : null;
+        const em = shiori.vrm.expressionManager;
         return em ? Object.fromEntries(em.expressions.map((e) => [e.expressionName, e.weight])) : null;
       },
       get springPenetration() {
@@ -395,7 +387,7 @@ if (TEST) {
         }
         frameView();
         syncHudState();
-        render();
+        dirty = true;
       },
       pixelStats,
     },

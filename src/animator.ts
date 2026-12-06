@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { actions, idlePose, type Action, type Pose, type Vec3 } from './shiori/actions';
-import { expressions } from './shiori/face';
-import type { Shiori } from './shiori/model';
+import { actions, idlePose, type Action, type Pose, type Vec3 } from './actions';
+import { expressions, type Shiori } from './model';
 
 const TAU = Math.PI * 2;
 const ZERO: Vec3 = [0, 0, 0];
@@ -12,7 +11,8 @@ const smooth = (x: number) => x * x * (3 - 2 * x);
  *   1. key-pose blending of the current action (falls back to the idle pose),
  *   2. damping toward that target, so an interrupted action never snaps,
  *   3. procedural life: breathing, sway, blinking, look-at, talking mouth,
- *   4. spring chains (braid, skirt, bow tails) react to the final pose.
+ *   4. the VRM update: spring chains (hair, braid tassel, skirt) react to the final pose,
+ *      and the face state becomes VRM expressions and look-at.
  */
 export class Animator {
   current = 'idle';
@@ -83,7 +83,6 @@ export class Animator {
     this.applyLife(dt);
     this.shiori.root.updateMatrixWorld(true);
     this.shiori.springs.update(dt);
-    this.shiori.face.redraw();
   }
 
   private targetPose(dt: number): Pose {
@@ -134,7 +133,7 @@ export class Animator {
   }
 
   private applyPose(target: Pose, dt: number) {
-    const { bones, root, book } = this.shiori;
+    const { bones, root } = this.shiori;
     const gain = 1 - Math.exp(-22 * dt);
     for (const ch of new Set([...Object.keys(this.shown), ...Object.keys(target)])) {
       const goal = target[ch] ?? idlePose[ch] ?? ZERO;
@@ -145,9 +144,6 @@ export class Animator {
     for (const [name, bone] of Object.entries(bones)) bone.rotation.set(...(this.shown[name] ?? ZERO));
     root.rotation.set(...(this.shown.root ?? ZERO));
     root.position.set(...(this.shown.rootPos ?? ZERO));
-    const open = this.shown.bookOpen?.[0] ?? 0;
-    book.front.rotation.y = -open * 1.25;
-    book.back.rotation.y = open * 1.25;
   }
 
   private applyLife(dt: number) {

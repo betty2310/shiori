@@ -1,9 +1,9 @@
 # Shiori 3D
 
 A 3D web viewer of **Shirogane Shiori (白金栞)**, the HEDSPI Nichibu mascot.
-The default model has no model files: every part is three.js code, built with the
-[img2threejs](https://github.com/img2threejs/img2threejs) method (reference image → named bone
-tree → parts → render-against-reference review).
+The site loads her VRM model (`public/models/shiori.vrm`) with
+[@pixiv/three-vrm](https://github.com/pixiv/three-vrm) and animates it with key-pose actions,
+VRM expressions, look-at and spring bones.
 
 ## Run
 
@@ -19,34 +19,24 @@ pnpm compare      # review sheets (render next to the art) in compare/
 
 | File | Content |
 | --- | --- |
-| `src/shiori/materials.ts` | Palette, toon ramp, inverted-hull outlines |
-| `src/shiori/geometry.ts` | Lathe, hair shell, hair lock, skinned skirt layer, skinned braid tube |
-| `src/shiori/face.ts` | Canvas face: expressions, blink, iris offset |
-| `src/shiori/spring.ts` | Verlet spring chains with sphere colliders |
-| `src/shiori/model.ts` | Bone tree and all body parts |
-| `src/shiori/actions.ts` | Idle pose and actions as key-pose data |
+| `src/model.ts` | Loads the VRM; proxy bones, face (expressions, look-at) and springs for the animator |
+| `src/actions.ts` | Idle pose and actions as key-pose data |
 | `src/animator.ts` | Pose blending, breathing, blink, look-at, speech events |
 | `src/main.ts` | Scene, camera, UI, test hooks |
 
 ## Add an action
 
-Add one entry to `actions` in `src/shiori/actions.ts`. It gets a button automatically.
+Add one entry to `actions` in `src/actions.ts`. It gets a button automatically.
 
 ## Test mode
 
 `?test=1` gives a fixed time step, seeded random, and `window.__shiori` (see `src/main.ts`).
-Extra flags: `&paused=1` (tests step time with `advance()`), `&view=front|right35|left35|side|back|face|bust`.
-
-Visual baselines live in `tests/shiori.spec.ts-snapshots/`. After an intended art change, review
-the new renders, then run `pnpm test:e2e --update-snapshots`.
+Extra flags: `&paused=1` (tests step time with `advance()`), `&view=front|right35|left35|side|back|face|bust`,
+`&vrm=<url>` (load another VRM file).
 
 The fps test needs a real GPU: `PERF=1 pnpm test:e2e --headed -g performance`.
 
-## VRM model (`?model=vrm`)
-
-`?model=vrm` loads `public/models/shiori.vrm` with [@pixiv/three-vrm](https://github.com/pixiv/three-vrm)
-instead of the code-only model. `src/vrm/vrmShiori.ts` maps it onto the same interface, so the
-animator, actions, expressions, look-at and spring tests drive both models. `?vrm=<url>` loads another file.
+## The VRM model
 
 The model was made in two steps:
 
