@@ -32,15 +32,15 @@ export interface Action {
 
 /** Idle pose from the full-body art: right arm relaxed, left hand holds the book at her hip. */
 export const idlePose: Pose = {
-  upperArmR: [0.04, 0, -0.18],
-  forearmR: [-0.22, 0, 0.05],
-  handR: [0, 0, 0.06],
-  gripR: [0.24, 0.18, 0],
-  upperArmL: [0.14, 0.24, 0.04],
-  forearmL: [-1.42, -0.32, -0.28],
-  handL: [0.10, 0.22, -0.16],
-  gripL: [0.72, 0.58, 0],
-  book: [1.18, 0.55, -0.22],
+  upperArmR: [-0.10, 0, -0.30],
+  forearmR: [-0.20, 0.06, 0.06],
+  handR: [0.04, 0.12, 0.05],
+  gripR: [0.22, 0.16, 0],
+  upperArmL: [0.12, 0.26, 0.05],
+  forearmL: [-1.46, -0.28, -0.32],
+  handL: [0.16, 0.32, -0.18],
+  gripL: [0.68, 0.52, 0],
+  book: [1.12, 0.52, -0.20],
   thighL: [0, 0, 0.015],
   thighR: [0, 0, -0.015],
 };
