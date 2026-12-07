@@ -464,18 +464,17 @@ for i in np.where((vert_mat == SLEEVE) | (vert_mat == CUFF))[0]:
     t = (p - a_).dot(axis) / axis.length_squared
     if t < 0.55:
         continue
-    # Pull back any cuff verts extending past the wrist (t > 0.94) so the hand is clear!
-    t_clamped = min(t, 0.94 + 0.04 * smoothstep(0.94, 1.15, t))
+    # Pull back cuff verts extending past the wrist so BOTH hands & fingers are clearly visible!
+    t_lim = 0.91 if side == "L" else 0.89
+    t_clamped = min(t, t_lim + 0.03 * smoothstep(t_lim, 1.15, t))
     c = a_ + axis * t_clamped
     rad = p - (a_ + axis * t)
-    # On the left arm (holding the book), tighten the flare near the wrist so it NEVER clips the book
     if side == "L":
-        shrink = 1.0 - 0.36 * smoothstep(0.62, 1.02, t)
-        # Extra slight tuck on the palm/front side (-y, +z) where the book rests
+        shrink = 1.0 - 0.38 * smoothstep(0.60, 1.00, t)
         if rad.y < 0.0:
-            shrink *= 0.88
+            shrink *= 0.86
     else:
-        shrink = 1.0 - 0.14 * smoothstep(0.75, 1.05, t)
+        shrink = 1.0 - 0.18 * smoothstep(0.70, 1.02, t)
     me.vertices[i].co = bmwi @ (c + rad * shrink)
     cuff_adjusted += 1
 
@@ -565,7 +564,8 @@ def gl_to_bl(v):
     return Vector((v[0], -v[2], v[1]))
 
 def book_pt(x, y, z):
-    return gl_to_bl(book_head_gl + rz90 @ Vector((x, y, z)))
+    # Offset slightly toward torso (-z) and inward (-x) so left hand & fingers visibly cradle the bottom spine/cover
+    return gl_to_bl(book_head_gl + rz90 @ Vector((x - 0.010, y, z - 0.008)))
 
 bm = bmesh.new()
 uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -604,11 +604,11 @@ def add_box(x0, x1, y0, y1, z0, z1, patch_name, uv_axes=(0, 1)):
 
 # Sleeker, better-proportioned vintage tome matching fullbody.png inset
 # Bottom edge sits right in the cupped palm (y_bot ~ -0.025)
-BW, BH = 0.142, 0.208
-Y0 = -0.028
+BW, BH = 0.138, 0.205
+Y0 = 0.004
 Y1 = Y0 + BH
-HT = 0.0195  # half thickness
-COV = 0.0045
+HT = 0.0185  # half thickness
+COV = 0.0042
 
 # Front and back covers
 add_box(0.0, BW, Y0, Y1, HT - COV, HT, "cover")
@@ -670,6 +670,279 @@ body.select_set(True)
 bpy.context.view_layer.objects.active = body
 bpy.ops.object.join()
 log("rebuilt and joined refined book")
+
+
+# ==============================================================================
+# 4.5. BLOUSE, HIGH-WAISTED BAND + GOLD BUTTONS, AND BIG LAYERED BLACK NECK BOW
+# ==============================================================================
+def uv_mask_z(ob, mat_i, w, h, pred):
+    m = ob.data
+    uv = m.uv_layers.active.data
+    mask = np.zeros((h, w), bool)
+    m.calc_loop_triangles()
+    for tri in m.loop_triangles:
+        if tri.material_index != mat_i:
+            continue
+        pts_w = [ob.matrix_world @ m.vertices[vi].co for vi in tri.vertices]
+        if not pred(pts_w):
+            continue
+        pts = np.array([uv[li].uv[:] for li in tri.loops]) * [w, h]
+        x0, y0 = max(int(math.floor(pts[:, 0].min())), 0), max(int(math.floor(pts[:, 1].min())), 0)
+        x1, y1 = min(int(math.ceil(pts[:, 0].max())), w - 1), min(int(math.ceil(pts[:, 1].max())), h - 1)
+        if x1 < x0 or y1 < y0:
+            continue
+        xs, ys = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+        (ax, ay), (bx, by), (cx, cy) = pts
+        d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy)
+        if abs(d) < 1e-9:
+            continue
+        l1 = ((by - cy) * (xs - cx) + (cx - bx) * (ys - cy)) / d
+        l2 = ((cy - ay) * (xs - cx) + (ax - cx) * (ys - cy)) / d
+        mask[y0:y1 + 1, x0:x1 + 1] |= (l1 >= -0.02) & (l2 >= -0.02) & (1.0 - l1 - l2 >= -0.02)
+    return mask
+
+def grow_mask(mask, px=2):
+    out = mask.copy()
+    for d in range(1, px + 1):
+        for dy, dx in ((d, 0), (-d, 0), (0, d), (0, -d)):
+            out |= np.roll(np.roll(mask, dy, 0), dx, 1)
+    return out
+
+# 4.5a. Repaint N00_002_03_Tops_01_CLOTH_02 (corset/bodice):
+#       - Above z=1.132: pure clean white blouse (removes ALL VRoid gold corset chest trim!)
+#       - Below z=1.132: clean solid dark charcoal-black waistband matching outer skirt (removes gold frogs & white hip frill!)
+corset_i = mat_index(body, "N00_002_03_Tops_01_CLOTH_02")
+corset_im = me.materials[corset_i].vrm_addon_extension.mtoon1.pbr_metallic_roughness.base_color_texture.index.source
+ca = read_img(corset_im)
+ch, cw = ca.shape[:2]
+c_op = ca[..., 3] > 0.01
+Z_WAIST_TOP = 1.132
+
+upper_chest_mask = grow_mask(uv_mask_z(body, corset_i, cw, ch, lambda pts: sum(p.z for p in pts) / 3.0 > Z_WAIST_TOP), 3) & c_op
+waist_band_mask = grow_mask(uv_mask_z(body, corset_i, cw, ch, lambda pts: sum(p.z for p in pts) / 3.0 <= Z_WAIST_TOP), 3) & c_op & ~upper_chest_mask
+
+# Clean white blouse over chest (with very gentle cloth shading)
+cL = lum(ca)
+blouse_shade = np.clip(0.93 + 0.05 * cL, 0.93, 0.98)[..., None]
+blouse_rgb = blouse_shade * np.array([0.99, 0.99, 1.0])
+# Clean dark charcoal waistband matching overskirt [39, 43, 42]/255 (no gold frogs, no white frill!)
+waist_shade = np.clip(0.85 + 0.30 * cL, 0.78, 1.15)[..., None]
+waist_rgb = waist_shade * (np.array([39, 43, 42]) / 255.0)
+
+for c in range(3):
+    ca[..., c] = np.where(upper_chest_mask, blouse_rgb[..., c], ca[..., c])
+    ca[..., c] = np.where(waist_band_mask, waist_rgb[..., c], ca[..., c])
+# Subtle center vertical placket shadow on the white chest
+placket_mask = uv_mask_z(body, corset_i, cw, ch, lambda pts: sum(p.z for p in pts) / 3.0 > Z_WAIST_TOP and abs(sum(p.x for p in pts) / 3.0) < 0.014 and sum(p.y for p in pts) / 3.0 < -0.05) & c_op
+for c in range(3):
+    ca[..., c] = np.where(placket_mask, ca[..., c] * 0.95, ca[..., c])
+write_img(corset_im, ca, "corset_clean_blouse_waist")
+log("repainted corset -> clean white blouse + seamless dark waistband")
+
+# Also ensure top of overskirt / underskirt at waist (z > 0.98) has no white lace peeking between waistband and skirt
+for li_hide in (UNDER, PETTI):
+    for i in np.where(vert_mat == li_hide)[0]:
+        p = bmw @ me.vertices[i].co
+        if p.z > 0.94:
+            # Tuck upper underskirt slightly inward so it never peeks out at the waistband seam
+            rel_xy = Vector((p.x, p.y - 0.01, 0.0)) * 0.88
+            me.vertices[i].co = bmwi @ Vector((rel_xy.x, rel_xy.y + 0.01, p.z))
+
+# Smoothly flare bottom of waistband (CLOTH_02, z < 1.03) slightly to connect seamlessly into overskirt
+for i in np.where(vert_mat == corset_i)[0]:
+    p = bmw @ me.vertices[i].co
+    if p.z < 1.035:
+        k = smoothstep(1.035, 0.985, p.z)
+        rel_x, rel_y = p.x, p.y - 0.01
+        f = 1.0 + 0.08 * k
+        me.vertices[i].co = bmwi @ Vector((rel_x * f, 0.01 + rel_y * f, p.z - 0.012 * k))
+me.update()
+
+# 4.5b. Hide the tiny VRoid neck bow + gold clasps in N00_007_01_Tops_01_CLOTH_02 (center chest/neck)
+#       so we can replace it with Shiori's iconic BIG layered black neck bow!
+cuff_bow_i = mat_index(body, "N00_007_01_Tops_01_CLOTH_02")
+hidden_bow = 0
+for i in np.where(vert_mat == cuff_bow_i)[0]:
+    p = bmw @ me.vertices[i].co
+    if abs(p.x) < 0.11 and p.z > 1.24:
+        # Tuck tiny old bow cleanly inside upper chest
+        me.vertices[i].co = bmwi @ Vector((0.0, 0.01, 1.32))
+        hidden_bow += 1
+# Also clean any remaining gold/lace trim on N00_007_01_Tops_01_CLOTH_01 chest border -> pure white
+shrug_i = mat_index(body, "N00_007_01_Tops_01_CLOTH_01")
+shrug_im = me.materials[shrug_i].vrm_addon_extension.mtoon1.pbr_metallic_roughness.base_color_texture.index.source
+sa = read_img(shrug_im)
+s_op = sa[..., 3] > 0.01
+sr, sg, sb_c = sa[..., 0], sa[..., 1], sa[..., 2]
+s_gold = s_op & ((sr - sb_c > 0.06) | (lum(sa) < 0.80))
+for c in range(3):
+    sa[..., c] = np.where(s_gold, 0.95 if c < 2 else 0.96, sa[..., c])
+write_img(shrug_im, sa, "shrug_pure_white")
+me.update()
+log("hidden old tiny bow verts:", hidden_bow)
+
+# 4.5c. Add dark-cloth patch to Shiori_Extras atlas for the big layered black bow
+#       (reuse patch (0, 2) or (1, 2) — wait, atlas is 4x4 of 64px cells!)
+# Let's put dark_bow at col=0, row=2 and dark_btn at col=1, row=2 in the 256x256 atlas!
+atlas = read_img(extras_im)
+def bow_cloth_fill(xx, yy):
+    # Rich dark charcoal-black ribbon with soft silk sheen & subtle edge highlight
+    fold = 0.5 + 0.5 * np.sin((xx * 3.0 + yy * 2.0) * math.pi)
+    edge = np.minimum(np.minimum(xx, 1 - xx), np.minimum(yy, 1 - yy))
+    rim = np.clip((0.12 - edge) / 0.12, 0.0, 1.0) * 0.08
+    v = 0.14 + 0.08 * fold + rim
+    rgb = np.stack([v, v * 1.01, v * 1.06], -1)
+    return np.concatenate([rgb, np.ones(xx.shape + (1,))], -1)
+
+def blouse_btn_fill(xx, yy):
+    d = np.hypot(xx - 0.5, yy - 0.5)
+    v = 0.28 + 0.20 * np.clip(1.0 - d * 2.2, 0.0, 1.0)
+    rgb = np.stack([v, v, v * 1.05], -1)
+    return np.concatenate([rgb, np.ones(xx.shape + (1,))], -1)
+
+PATCH["bow"] = write_patch(0, 2, bow_cloth_fill)
+PATCH["btn"] = write_patch(1, 2, blouse_btn_fill)
+write_img(extras_im, atlas, "extras_atlas_with_bow")
+
+# 4.5d. Build 3D BIG LAYERED BLACK NECK BOW + 2 GOLD WAISTBAND BUTTONS + 3 BLOUSE BUTTONS
+from mathutils.bvhtree import BVHTree
+body_tree = BVHTree.FromObject(body, bpy.context.evaluated_depsgraph_get())
+
+def surface_front(x, z, offset=0.004):
+    # Raycast from front (-Y) onto the body mesh to sit cleanly on the torso surface
+    orig = bmwi @ Vector((x, -0.35, z))
+    dire = bmwi.to_3x3() @ Vector((0.0, 1.0, 0.0))
+    hit, nrm, _, _ = body_tree.ray_cast(orig, dire)
+    if hit:
+        p = bmw @ hit
+        return Vector((p.x, p.y - offset, p.z))
+    return Vector((x, -0.105, z))
+
+bm_acc = bmesh.new()
+uv_acc = bm_acc.loops.layers.uv.new("UVMap")
+dl_acc = bm_acc.verts.layers.deform.new()
+acc_groups = ["J_Bip_C_UpperChest", "J_Bip_C_Chest", "J_Bip_C_Spine"]
+
+def acc_face(pts, uvs, patch_name, bone_idx):
+    x0, y0, sc = PATCH[patch_name]
+    pad = sc * 0.06
+    vs = []
+    for p in pts:
+        v = bm_acc.verts.new(bmwi @ p)
+        v[dl_acc][bone_idx] = 1.0
+        vs.append(v)
+    f = bm_acc.faces.new(vs)
+    for lp, (u, v) in zip(f.loops, uvs):
+        lp[uv_acc].uv = (x0 + pad + u * (sc - 2 * pad), y0 + pad + v * (sc - 2 * pad))
+    return f
+
+def acc_sphere(center, rx, ry, rz, patch_name, bone_idx, seg=12, rings=7):
+    c = Vector(center)
+    grid = []
+    for i in range(rings + 1):
+        ph = math.pi * i / rings
+        row = []
+        for j in range(seg):
+            th = math.tau * j / seg
+            row.append(c + Vector((rx * math.sin(ph) * math.cos(th), ry * math.sin(ph) * math.sin(th), rz * math.cos(ph))))
+        grid.append(row)
+    for i in range(rings):
+        for j in range(seg):
+            j2 = (j + 1) % seg
+            pts = [grid[i][j], grid[i + 1][j], grid[i + 1][j2], grid[i][j2]]
+            uvs = [(j / seg, i / rings), (j / seg, (i + 1) / rings), ((j + 1) / seg, (i + 1) / rings), ((j + 1) / seg, i / rings)]
+            if i == 0:
+                acc_face([pts[0], pts[1], pts[2]], [uvs[0], uvs[1], uvs[2]], patch_name, bone_idx)
+            elif i == rings - 1:
+                acc_face([pts[0], pts[1], pts[3]], [uvs[0], uvs[1], uvs[3]], patch_name, bone_idx)
+            else:
+                acc_face(pts, uvs, patch_name, bone_idx)
+
+def acc_ribbon(p0, p1, w0, w1, thick, patch_name, bone_idx, arch_y=0.0):
+    # A curved 3D ribbon strip from p0 to p1 with width w0->w1 and thickness
+    segs = 6
+    rows_f, rows_b = [], []
+    d = p1 - p0
+    # lateral vector roughly along X
+    up = d.normalized()
+    lat = up.cross(Vector((0, -1, 0)))
+    if lat.length < 1e-4:
+        lat = Vector((1, 0, 0))
+    lat.normalize()
+    nrm = lat.cross(up).normalized()  # roughly -Y (front)
+    if nrm.y > 0:
+        nrm = -nrm
+    for i in range(segs + 1):
+        t = i / segs
+        c = p0.lerp(p1, t) + nrm * (arch_y * math.sin(t * math.pi))
+        hw = (w0 + (w1 - w0) * t) * 0.5
+        rows_f.append((c - lat * hw + nrm * (thick * 0.5), c + lat * hw + nrm * (thick * 0.5)))
+        rows_b.append((c - lat * hw - nrm * (thick * 0.5), c + lat * hw - nrm * (thick * 0.5)))
+    for i in range(segs):
+        t0, t1 = i / segs, (i + 1) / segs
+        # Front face
+        acc_face([rows_f[i][0], rows_f[i][1], rows_f[i + 1][1], rows_f[i + 1][0]], [(0, t0), (1, t0), (1, t1), (0, t1)], patch_name, bone_idx)
+        # Back face
+        acc_face([rows_b[i][1], rows_b[i][0], rows_b[i + 1][0], rows_b[i + 1][1]], [(1, t0), (0, t0), (0, t1), (1, t1)], patch_name, bone_idx)
+        # Left/Right edges
+        acc_face([rows_b[i][0], rows_f[i][0], rows_f[i + 1][0], rows_b[i + 1][0]], [(0, t0), (0.2, t0), (0.2, t1), (0, t1)], patch_name, bone_idx)
+        acc_face([rows_f[i][1], rows_b[i][1], rows_b[i + 1][1], rows_f[i + 1][1]], [(0.8, t0), (1, t0), (1, t1), (0.8, t1)], patch_name, bone_idx)
+    # Bottom cap
+    acc_face([rows_f[-1][0], rows_f[-1][1], rows_b[-1][1], rows_b[-1][0]], [(0, 1), (1, 1), (1, 0.9), (0, 0.9)], patch_name, bone_idx)
+
+# Anchor big neck bow right below the high stand collar (z ~ 1.352)
+bow_c = surface_front(0.0, 1.352, offset=0.012)
+# 1) Center knot
+acc_sphere(bow_c, 0.014, 0.010, 0.012, "bow", 0)
+# 2) Wide puffy left & right upper bow loops (matching uploaded image 2!)
+for side in (-1, 1):
+    # Outer main loop
+    lp_end = Vector((bow_c.x + side * 0.056, bow_c.y + 0.014, bow_c.z + 0.008))
+    acc_ribbon(bow_c, lp_end, 0.016, 0.044, 0.012, "bow", 0, arch_y=0.012)
+    # Lower secondary loop layer behind/below
+    lp2_end = Vector((bow_c.x + side * 0.064, bow_c.y + 0.020, bow_c.z - 0.018))
+    acc_ribbon(bow_c + Vector((0, 0.004, -0.006)), lp2_end, 0.016, 0.042, 0.008, "bow", 0, arch_y=0.008)
+    # Wide cascading ribbon tails down the upper chest with gold bead at tip!
+    tail_end = surface_front(side * 0.044, 1.258, offset=0.010)
+    acc_ribbon(bow_c + Vector((side * 0.008, 0.002, -0.010)), tail_end, 0.024, 0.036, 0.005, "bow", 0, arch_y=0.006)
+    # Tiny gold bead at bottom tip of each ribbon tail (just like uploaded image 2!)
+    acc_sphere(tail_end + Vector((0, -0.002, -0.005)), 0.0038, 0.0038, 0.0038, "gold", 0, seg=8, rings=5)
+
+# 3) Center pleated jabot drape under the knot
+jabot_end = surface_front(0.0, 1.305, offset=0.015)
+acc_ribbon(bow_c + Vector((0, -0.003, -0.006)), jabot_end, 0.020, 0.034, 0.008, "bow", 0, arch_y=0.007)
+
+# 4) 3 small dark blouse buttons down the white center placket (z = 1.245, 1.205, 1.165)
+for bz in (1.245, 1.205, 1.165):
+    bp = surface_front(0.0, bz, offset=0.003)
+    acc_sphere(bp, 0.0035, 0.0025, 0.0035, "btn", 1, seg=8, rings=5)
+
+# 5) 2 prominent round GOLD buttons on the dark high-waisted band (+ tiny lower gold stud)
+for gz, gr in ((1.102, 0.0078), (1.058, 0.0078), (1.026, 0.0032)):
+    gp = surface_front(0.0, gz, offset=0.004)
+    acc_sphere(gp, gr, gr * 0.55, gr, "gold", 2, seg=12, rings=7)
+
+bmesh.ops.remove_doubles(bm_acc, verts=bm_acc.verts, dist=1e-6)
+bm_acc.normal_update()
+acc_mesh = bpy.data.meshes.new("ShioriBlouseBowButtons")
+bm_acc.to_mesh(acc_mesh)
+bm_acc.free()
+
+acc_ob = bpy.data.objects.new("ShioriBlouseBowButtons", acc_mesh)
+bpy.context.scene.collection.objects.link(acc_ob)
+for gn in acc_groups:
+    acc_ob.vertex_groups.new(name=gn)
+acc_mesh.materials.append(me.materials[extras_i])
+acc_ob.parent = arm
+mod = acc_ob.modifiers.new("Armature", "ARMATURE")
+mod.object = arm
+
+bpy.ops.object.select_all(action="DESELECT")
+acc_ob.select_set(True)
+body.select_set(True)
+bpy.context.view_layer.objects.active = body
+bpy.ops.object.join()
+log("built and joined big layered black neck bow + gold waistband buttons + blouse buttons")
 
 # ==============================================================================
 # 5. Export upgraded VRM
