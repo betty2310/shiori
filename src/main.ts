@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Animator } from './animator';
 import { actions } from './actions';
 import { loadShiori } from './model';
+import { finishLoading, model, modelUrl } from './loading';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
@@ -35,8 +36,8 @@ const rimLight = new THREE.DirectionalLight(0xf6eef8, 0.45);
 rimLight.position.set(1.8, 1.6, -2.5);
 scene.add(rimLight);
 
-// ?vrm=<url> loads another VRM file instead of public/models/shiori.vrm.
-const shiori = await loadShiori(params.get('vrm') ?? 'models/shiori.vrm');
+const shiori = await loadShiori(await model, modelUrl);
+performance.mark('shiori:model-parsed');
 scene.add(shiori.root);
 scene.updateMatrixWorld(true);
 shiori.springs.reset();
@@ -248,6 +249,10 @@ canvas.addEventListener('pointerup', (e) => {
 });
 
 // ───────────── Loop ─────────────
+// Compile the shaders before the first frame: with KHR_parallel_shader_compile the browser
+// compiles them off the main thread, so the loading screen keeps moving.
+if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(scene, camera);
+
 let paused = params.has('paused');
 let last = performance.now();
 let fps = 60;
@@ -270,6 +275,10 @@ function frame(now: number) {
   // Software WebGL is slow: a draw per step would queue seconds of GPU work for the next test.
   if (!(TEST && paused) || dirty) render();
   dirty = false;
+  if (!ready) {
+    finishLoading();
+    requestAnimationFrame(() => performance.mark('shiori:first-frame'));
+  }
   ready = true;
   requestAnimationFrame(frame);
 }

@@ -1,6 +1,7 @@
 # Shirogane Shiori VRM model licence
 
-Files: `public/models/shiori.vrm` and any model, texture or render made from it.
+Files: `model-src/shiori.vrm`, `public/models/shiori.vrm` (its web copy) and any model, texture or
+render made from them.
 
 Copyright (c) 2026 HEDSPI Nichibu. All rights reserved.
 

@@ -52,6 +52,61 @@ test('load: the VRM is ready within 45 s, no console or WebGL errors', async ({ 
   expect(errors).toEqual([]);
 });
 
+test('loading screen: real download progress, then a prepare step, then it hides', async ({ page }) => {
+  // Throttle to about 4 MB/s, so the download takes about a second and reports progress often.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Network.enable');
+  await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 20, downloadThroughput: 4e6, uploadThroughput: 1e6 });
+  // Record every change of the loader's stage and progress value from the first paint.
+  await page.addInitScript(() => {
+    const seen: { stages: string[]; values: number[] } = { stages: [], values: [] };
+    Object.assign(window, { __loaderSeen: seen });
+    document.addEventListener('DOMContentLoaded', () => {
+      const loader = document.querySelector<HTMLElement>('#loader')!;
+      const bar = loader.querySelector('.loader-bar')!;
+      seen.stages.push(loader.dataset.stage!);
+      new MutationObserver(() => {
+        if (seen.stages.at(-1) !== loader.dataset.stage) seen.stages.push(loader.dataset.stage!);
+        const value = bar.getAttribute('aria-valuenow');
+        if (value !== null && Number(value) !== seen.values.at(-1)) seen.values.push(Number(value));
+      }).observe(loader, { attributes: true, subtree: true, attributeFilter: ['data-stage', 'aria-valuenow'] });
+    });
+  });
+  await page.goto('/?test=1&paused=1');
+  await expect(page.locator('#loader')).toBeVisible();
+  await expect(page.locator('#loader .loader-title')).toHaveText('Đang tải Shiori…');
+  await page.waitForFunction(() => window.__shiori?.ready, null, { timeout: 45_000 });
+  await expect(page.locator('#loader')).toBeHidden();
+  await expect(page.locator('body')).not.toHaveClass(/is-loading/);
+  await expect(page.locator('#actions button').first()).toBeVisible();
+
+  const seen = await page.evaluate(() => (window as unknown as { __loaderSeen: { stages: string[]; values: number[] } }).__loaderSeen);
+  expect(seen.stages).toEqual(['download', 'prepare']);
+  expect(seen.values.length, 'progress updates').toBeGreaterThan(5);
+  expect(seen.values, 'progress only goes up').toEqual([...seen.values].sort((a, b) => a - b));
+  expect(seen.values.at(-1)).toBe(100);
+});
+
+test('loading screen: a failed download shows an error; retry loads her', async ({ page }) => {
+  let fail = true;
+  await page.route('**/models/shiori.vrm', (route) => (fail ? route.abort('connectionfailed') : route.continue()));
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/?test=1&paused=1');
+  await expect(page.locator('#loader .loader-title')).toHaveText('Không tải được Shiori');
+  await expect(page.locator('#loader .loader-detail')).toContainText('Kiểm tra kết nối mạng');
+  const retry = page.locator('#loader .loader-retry');
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeFocused();
+  await expect(page.locator('#actions')).toBeHidden();
+
+  fail = false;
+  await retry.click();
+  await page.waitForFunction(() => window.__shiori?.ready, null, { timeout: 45_000 });
+  await expect(page.locator('#loader')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('not blank: she covers 5–60% of the canvas with her signature colors', async ({ page }) => {
   await open(page);
   const stats = await page.evaluate(() => window.__shiori.pixelStats());

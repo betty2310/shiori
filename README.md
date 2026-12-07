@@ -1,7 +1,7 @@
 # Shiori 3D
 
 A 3D web viewer of **Shirogane Shiori (白金栞)**, the HEDSPI Nichibu mascot.
-The site loads her VRM model (`public/models/shiori.vrm`) with
+The site loads her VRM model (`public/models/shiori.vrm`, a compressed copy of `model-src/shiori.vrm`) with
 [@pixiv/three-vrm](https://github.com/pixiv/three-vrm) and animates it with key-pose actions,
 VRM expressions, look-at and spring bones.
 
@@ -13,12 +13,15 @@ pnpm dev          # http://localhost:5173
 pnpm build        # type check + production build in dist/
 pnpm test:e2e     # Playwright, desktop 1280×720 and phone 390×844
 pnpm compare      # review sheets (render next to the art) in compare/
+pnpm optimize-model  # model-src/shiori.vrm → public/models/shiori.vrm (WebP textures, meshopt)
+pnpm build && node scripts/measure-load.mjs  # load timings: network, cache, desktop and phone
 ```
 
 ## Layout
 
 | File | Content |
 | --- | --- |
+| `src/loading.ts` | Page entry: loading screen, model download with progress, error and retry |
 | `src/model.ts` | Loads the VRM; proxy bones, face (expressions, look-at) and springs for the animator |
 | `src/actions.ts` | Idle pose and actions as key-pose data |
 | `src/animator.ts` | Pose blending, breathing, blink, look-at, speech events |
@@ -48,8 +51,14 @@ The model was made in two steps:
    colliders.
 
 ```sh
-blender -b -P blender/build.py -- shiori-base.vrm public/models/shiori.vrm /tmp/shiori-debug
+blender -b -P blender/build.py -- shiori-base.vrm model-src/shiori.vrm /tmp/shiori-debug
+pnpm optimize-model
 ```
+
+`model-src/shiori.vrm` is the full-size file. The site serves `public/models/shiori.vrm`, which
+`scripts/optimize-model.mjs` makes from it: WebP textures (`EXT_texture_webp`) and lossless meshopt
+geometry (`EXT_meshopt_compression`), 18.4 MB → 5.3 MB. The VRM data (licence meta, humanoid,
+expressions, springs, MToon) is copied unchanged. Run it again after every change to the model.
 
 ## Licence
 

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 
 /**
@@ -166,10 +167,13 @@ export interface Shiori {
   pickables: THREE.Object3D[];
 }
 
-export async function loadShiori(url: string): Promise<Shiori> {
+/** Parses the VRM file (downloaded by loading.ts); url resolves any external files it names. */
+export async function loadShiori(data: ArrayBuffer, url: string): Promise<Shiori> {
   const loader = new GLTFLoader();
+  // public/models/shiori.vrm has meshopt geometry and WebP textures (scripts/optimize-model.mjs).
+  loader.setMeshoptDecoder(MeshoptDecoder);
   loader.register((parser) => new VRMLoaderPlugin(parser));
-  const gltf = await loader.loadAsync(url);
+  const gltf = await loader.parseAsync(data, THREE.LoaderUtils.extractUrlBase(url));
   const vrm = gltf.userData.vrm as VRM;
   VRMUtils.removeUnnecessaryVertices(vrm.scene);
   VRMUtils.combineSkeletons(vrm.scene);

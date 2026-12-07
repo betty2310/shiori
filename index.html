@@ -5,10 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>白金栞 · Shirogane Shiori 3D</title>
     <link rel="stylesheet" href="/src/style.css" />
+    <!-- Start the model download with the page; src/loading.ts picks up this response. -->
+    <link rel="preload" href="/models/shiori.vrm" as="fetch" crossorigin />
   </head>
-  <body>
+  <body class="is-loading">
     <div class="bg-ornament" aria-hidden="true"></div>
     <canvas id="stage"></canvas>
+
+    <!-- Shown from the first paint; src/loading.ts fills in progress, stage and errors. -->
+    <div id="loader" data-stage="download">
+      <div class="loader-card">
+        <svg class="loader-crane" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+          <path d="M21 4L13.2 10.6L9.4 5.5L8.2 11.4L2.5 14.2L9.2 15.2L11.8 20L14.2 14.3L21 4Z" />
+        </svg>
+        <p class="loader-title" role="status">Đang tải Shiori…</p>
+        <div class="loader-bar is-indeterminate" role="progressbar" aria-label="Tải mô hình 3D" aria-valuemin="0" aria-valuemax="100">
+          <span></span>
+        </div>
+        <p class="loader-detail">&nbsp;</p>
+        <button type="button" class="loader-retry" hidden>Thử lại</button>
+      </div>
+    </div>
 
     <header class="brand">
       <div class="club-row">
@@ -49,6 +66,6 @@
       <nav id="actions" aria-label="Actions"></nav>
     </div>
 
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/loading.ts"></script>
   </body>
 </html>
