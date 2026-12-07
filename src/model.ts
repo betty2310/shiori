@@ -182,7 +182,7 @@ export async function loadShiori(url: string): Promise<Shiori> {
 
   // Proxy bones: plain nodes the animator turns, with the arms-down bind pose.
   const bones: Record<string, THREE.Object3D> = {};
-  for (const name of [...Object.keys(BONE_MAP), 'book']) {
+  for (const name of [...Object.keys(BONE_MAP), 'book', 'gripL', 'gripR']) {
     bones[name] = new THREE.Object3D();
     bones[name].name = name;
   }
@@ -219,6 +219,31 @@ export async function loadShiori(url: string): Promise<Shiori> {
       else if (name.startsWith('forearm') || name.startsWith('hand')) bone.quaternion.copy(ARM_UP[side]).multiply(q).multiply(ARM_DOWN[side]);
       else bone.quaternion.copy(q);
     }
+    // Natural finger curling driven by gripL / gripR proxy channels: [fingerCurl, thumbCurl, spread]
+    const applyGrip = (side: 'left' | 'right', vec: THREE.Euler) => {
+      const sign = side === 'left' ? -1 : 1;
+      const curl = vec.x;
+      const thumb = vec.y;
+      const fingers = ['Index', 'Middle', 'Ring', 'Little'] as const;
+      fingers.forEach((f, idx) => {
+        const k = curl * (0.88 + idx * 0.08);
+        const prox = humanoid.getNormalizedBoneNode(`${side}${f}Proximal` as VRMHumanBoneName);
+        const inter = humanoid.getNormalizedBoneNode(`${side}${f}Intermediate` as VRMHumanBoneName);
+        const dist = humanoid.getNormalizedBoneNode(`${side}${f}Distal` as VRMHumanBoneName);
+        if (prox) prox.rotation.set(0, 0, sign * k * 0.72);
+        if (inter) inter.rotation.set(0, 0, sign * k * 0.85);
+        if (dist) dist.rotation.set(0, 0, sign * k * 0.55);
+      });
+      const tMeta = humanoid.getNormalizedBoneNode(`${side}ThumbMetacarpal` as VRMHumanBoneName);
+      const tProx = humanoid.getNormalizedBoneNode(`${side}ThumbProximal` as VRMHumanBoneName);
+      const tDist = humanoid.getNormalizedBoneNode(`${side}ThumbDistal` as VRMHumanBoneName);
+      if (tMeta) tMeta.rotation.set(0, -sign * thumb * 0.35, sign * thumb * 0.25);
+      if (tProx) tProx.rotation.set(0, -sign * thumb * 0.30, sign * thumb * 0.25);
+      if (tDist) tDist.rotation.set(0, 0, sign * thumb * 0.40);
+    };
+    applyGrip('left', bones.gripL.rotation);
+    applyGrip('right', bones.gripR.rotation);
+
     if (bookNode?.parent) {
       vrm.scene.updateMatrixWorld(true);
       bookFrame(bones.book.rotation, bookWorld).multiply(restToBook);

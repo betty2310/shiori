@@ -32,11 +32,15 @@ export interface Action {
 
 /** Idle pose from the full-body art: right arm relaxed, left hand holds the book at her hip. */
 export const idlePose: Pose = {
-  upperArmR: [0.03, 0, -0.2],
-  forearmR: [-0.2, 0, 0.04],
-  upperArmL: [0.25, 0, 0.16],
-  forearmL: [-1.25, 0, 0],
-  book: [1.0, 1.0, 0],
+  upperArmR: [0.04, 0, -0.18],
+  forearmR: [-0.22, 0, 0.05],
+  handR: [0, 0, 0.06],
+  gripR: [0.24, 0.18, 0],
+  upperArmL: [0.14, 0.24, 0.04],
+  forearmL: [-1.42, -0.32, -0.28],
+  handL: [0.10, 0.22, -0.16],
+  gripL: [0.72, 0.58, 0],
+  book: [1.18, 0.55, -0.22],
   thighL: [0, 0, 0.015],
   thighR: [0, 0, -0.015],
 };
@@ -55,12 +59,14 @@ const BOW: Pose = {
 };
 // The poster pose: book raised to hide her mouth, one red eye watching.
 const PEEK: Pose = {
-  upperArmL: [-0.5, 0, -0.12], forearmL: [-1.7, 0, 0], book: [2.2, Math.PI, 0.2],
+  upperArmL: [-0.46, 0.08, -0.12], forearmL: [-1.68, -0.08, 0], handL: [0.06, 0.05, 0.05],
+  gripL: [0.74, 0.62, 0], book: [2.15, Math.PI, 0.18],
   head: [0.1, -0.1, -0.06], neck: [0.05, 0, 0],
 };
 const READ: Pose = {
-  upperArmL: [-0.5, -0.5, 0.05], forearmL: [-1.3, 0, 0], book: [1.3, Math.PI / 2, 0],
-  upperArmR: [-0.5, 0.5, -0.05], forearmR: [-1.3, 0, 0],
+  upperArmL: [-0.5, -0.45, 0.05], forearmL: [-1.32, 0, 0], handL: [0.05, 0.1, -0.05], gripL: [0.62, 0.5, 0],
+  book: [1.32, Math.PI / 2, 0],
+  upperArmR: [-0.5, 0.45, -0.05], forearmR: [-1.32, 0, 0], gripR: [0.55, 0.45, 0],
   head: [0.32, 0, 0], neck: [0.1, 0, 0],
 };
 const THINK: Pose = { upperArmR: [-0.45, 0.3, -0.25], forearmR: [-2.2, 0, 0.3], handR: [0.3, 0, 0], head: [0.05, 0.15, 0.18] };
