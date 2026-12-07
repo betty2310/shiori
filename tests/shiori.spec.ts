@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { actions } from '../src/actions';
+import type { TrackedFace } from '../src/face-rig';
 
 /** The page API that `?test=1` exposes as window.__shiori (see src/main.ts). */
-interface ShioriApi {
+export interface ShioriApi {
   ready: boolean;
   fps: number;
   drawCalls: number;
@@ -14,6 +15,8 @@ interface ShioriApi {
   springPenetration: number;
   springPenetrations: Record<string, number>;
   vrmExpressions: Record<string, number>;
+  tracking: { state: string; weight: number; face: TrackedFace | null; mirror: boolean; delegate: string | null; ms: number };
+  track(face: TrackedFace | null): void;
   bubble: string | null;
   play(name: string): boolean;
   setExpression(name: string): boolean;
@@ -252,6 +255,88 @@ test('look-at: head and iris follow the target to both sides', async ({ page }) 
   expect(left.iris).toBeLessThan(-0.8);
   expect(right.iris).toBeGreaterThan(0.8);
 });
+
+test('camera tracking: a face turns her head, closes one eye and opens her mouth over idle and actions', async ({ page }) => {
+  await open(page);
+  // Her own left eye only, turned toward her left: every channel differs from its mirror image.
+  const face = { yaw: 0.5, pitch: 0, roll: 0, blinkLeft: 1, blinkRight: 0, mouthOpen: 1 };
+  const feed = (seconds: number, action?: string) =>
+    page.evaluate(
+      ([face, seconds, action]) => {
+        const s = window.__shiori;
+        if (action) s.play(action as string);
+        // The camera sends a face 30 times a second.
+        for (let t = 0; t < (seconds as number); t += 1 / 30) (s.track(face as never), s.advance(1 / 30));
+        const vrm = s.vrmExpressions;
+        return { weight: s.tracking.weight, yaw: s.headYaw, action: s.currentAction, blink: vrm.blink, blinkLeft: vrm.blinkLeft, blinkRight: vrm.blinkRight, aa: vrm.aa };
+      },
+      [face, seconds, action] as const,
+    );
+
+  const tracked = await feed(1);
+  expect(tracked.weight).toBe(1);
+  expect(tracked.yaw).toBeGreaterThan(0.35);
+  expect(tracked.blinkLeft).toBeGreaterThan(0.95);
+  expect(tracked.blinkRight).toBeLessThan(0.02);
+  expect(tracked.blink).toBeLessThan(0.02);
+  expect(tracked.aa).toBeGreaterThan(0.7);
+
+  // An action keeps the body; the camera keeps the head.
+  const waving = await feed(0.8, 'wave');
+  expect(waving.action).toBe('wave');
+  expect(waving.yaw).toBeGreaterThan(0.35);
+
+  // No face: she eases back to idle in half a second, not in one jump.
+  const after = await page.evaluate(() => {
+    const s = window.__shiori;
+    s.track(null);
+    s.advance(0.15);
+    const mid = s.tracking.weight;
+    s.advance(4);
+    return { mid, weight: s.tracking.weight, yaw: s.headYaw, blinkLeft: s.vrmExpressions.blinkLeft, aa: s.vrmExpressions.aa };
+  });
+  expect(after.mid).toBeGreaterThan(0.2);
+  expect(after.mid).toBeLessThan(0.95);
+  expect(after).toMatchObject({ weight: 0, blinkLeft: 0, aa: 0 });
+  expect(Math.abs(after.yaw)).toBeLessThan(0.05);
+});
+
+test('face: the happy face does not fold a blink on top of its closed eyes', async ({ page }) => {
+  await open(page);
+  const weights = await page.evaluate(() => {
+    const s = window.__shiori;
+    s.setExpression('happy');
+    s.advance(0.2);
+    s.blink();
+    s.advance(0.08);
+    return s.vrmExpressions;
+  });
+  expect(weights.happy).toBeGreaterThan(0.9);
+  expect(weights.blink).toBeLessThan(0.05);
+});
+
+for (const [problem, setup, text] of [
+  ['denied', () => (navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))), 'Camera bị chặn'],
+  ['missing', () => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }), 'Không tìm thấy camera'],
+] as const) {
+  test(`camera mode, camera ${problem}: she says why and keeps following the pointer`, async ({ page }) => {
+    await page.addInitScript(setup);
+    const errors = await open(page);
+    await page.locator('#camera-toggle').click();
+    await page.locator('#camera-sheet .sheet-start').click();
+    await expect(page.locator('#camera-sheet')).toBeHidden();
+    await expect(page.locator('#camera-status')).toContainText(text);
+    await expect(page.locator('#camera-video')).toBeHidden();
+    await expect(page.locator('#camera-toggle')).toHaveAttribute('aria-pressed', 'false');
+    const look = await page.evaluate(() => (window.__shiori.lookAt(1, 0), window.__shiori.advance(1.5), window.__shiori.tracking));
+    expect(look.weight).toBe(0);
+    expect(await page.evaluate(() => window.__shiori.headYaw)).toBeGreaterThan(0.2);
+    // The visitor can close the message.
+    await page.locator('[data-camera="stop"]').click();
+    await expect(page.locator('#camera-panel')).toBeHidden();
+    expect(errors).toEqual([]);
+  });
+}
 
 test('click reaction: a click on her starts the reaction; a click on the background does not', async ({ page }) => {
   await open(page);

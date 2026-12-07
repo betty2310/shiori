@@ -17,6 +17,8 @@ export type MouthShape = 'smile' | 'open' | 'o' | 'flat' | 'smirk';
 
 export interface FaceState {
   eyeOpen: number; // 0 closed .. 1 open (used by blinking)
+  blinkLeft: number; // 0..1, extra closure of her left eye only (camera tracking)
+  blinkRight: number; // 0..1, extra closure of her right eye only
   eye: EyeShape;
   mouth: MouthShape;
   mouthOpen: number; // 0..1, for talking
@@ -78,7 +80,7 @@ const EXPRESSION_WEIGHTS: Record<string, Record<string, number>> = {
 };
 
 export class VrmFace {
-  readonly state: FaceState = { eyeOpen: 1, eye: 'normal', mouth: 'smile', mouthOpen: 0, lookX: 0, lookY: 0 };
+  readonly state: FaceState = { eyeOpen: 1, blinkLeft: 0, blinkRight: 0, eye: 'normal', mouth: 'smile', mouthOpen: 0, lookX: 0, lookY: 0 };
   constructor(private vrm: VRM) {}
 
   set(expr: Partial<FaceState>) {
@@ -92,9 +94,18 @@ export class VrmFace {
       const { eye, mouth } = this.state;
       const name = eye === 'normal' ? (mouth === 'flat' ? 'shy' : 'calm') : eye === 'closed' ? 'sleepy' : eye;
       const want = { ...(EXPRESSION_WEIGHTS[name] ?? {}) };
-      want.blink = Math.max(want.blink ?? 0, 1 - this.state.eyeOpen);
+      // The happy face already closes her eyes to arcs; a full blink on top folds the lids twice.
+      const open = 1 - (want.happy ?? 0);
+      const both = Math.max(want.blink ?? 0, 1 - this.state.eyeOpen);
+      const left = Math.max(both, this.state.blinkLeft) * open;
+      const right = Math.max(both, this.state.blinkRight) * open;
+      // The shared closure goes to blink and the rest to one eye: the morphs add up, so each eye
+      // closes by exactly its own amount.
+      want.blink = Math.min(left, right);
+      want.blinkLeft = left - want.blink;
+      want.blinkRight = right - want.blink;
       want.aa = this.state.mouthOpen * 0.8;
-      for (const name of ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'blink']) em.setValue(name, want[name] ?? 0);
+      for (const name of ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'blink', 'blinkLeft', 'blinkRight']) em.setValue(name, want[name] ?? 0);
     }
     const lookAt = this.vrm.lookAt;
     if (lookAt) {

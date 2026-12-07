@@ -1,16 +1,24 @@
 import * as THREE from 'three';
 import { actions, idlePose, type Action, type Pose, type Vec3 } from './actions';
 import { expressions, type Shiori } from './model';
+import type { TrackedFace } from './face-rig';
 
 const TAU = Math.PI * 2;
 const ZERO: Vec3 = [0, 0, 0];
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
+/** Camera tracking: the largest head turn she copies (radians), and its timing (seconds). */
+const TRACK_LIMIT = { yaw: 0.7, pitch: 0.52, roll: 0.44 };
+// main.ts ends tracking when the camera sees no face; this catches a tracker that stalls.
+const TRACK_LOST = 1;
+const TRACK_FADE = 0.5; // time to blend tracking in or out
+
 /**
  * Drives the model every frame. Layers, in order:
  *   1. key-pose blending of the current action (falls back to the idle pose),
  *   2. damping toward that target, so an interrupted action never snaps,
- *   3. procedural life: breathing, sway, blinking, look-at, talking mouth,
+ *   3. procedural life: breathing, sway, blinking, look-at, talking mouth; camera tracking
+ *      blends over the head, eyes and mouth by a 0..1 weight while the body keeps its pose,
  *   4. the VRM update: spring chains (hair, braid tassel, skirt) react to the final pose,
  *      and the face state becomes VRM expressions and look-at.
  */
@@ -32,6 +40,10 @@ export class Animator {
   private lookShown = new THREE.Vector2();
   private talkUntil = 0;
   private sayUntil = 0;
+  private tracked: TrackedFace | null = null;
+  private trackedAt = -Infinity;
+  private trackShown: TrackedFace = { yaw: 0, pitch: 0, roll: 0, blinkLeft: 0, blinkRight: 0, mouthOpen: 0 };
+  private trackWeight = 0;
 
   constructor(
     private shiori: Shiori,
@@ -62,6 +74,17 @@ export class Animator {
     if (!expressions[name]) return false;
     this.expression = name;
     return true;
+  }
+
+  /** The newest camera face (see face-rig.ts), or null when the camera stops. */
+  setTracking(face: TrackedFace | null) {
+    this.tracked = face;
+    if (face) this.trackedAt = this.clock;
+  }
+
+  /** 0 = idle animation only, 1 = the camera drives her head, eyes and mouth. */
+  get trackingWeight() {
+    return this.trackWeight;
   }
 
   forceBlink() {
@@ -149,6 +172,7 @@ export class Animator {
   private applyLife(dt: number) {
     const { bones, face } = this.shiori;
     const t = this.clock;
+    const w = smooth(this.updateTracking(dt));
 
     if (this.procedural) {
       // Breathing: chest lifts, shoulders follow, a slow weight shift in the hips.
@@ -160,18 +184,30 @@ export class Animator {
       const sway = Math.sin((t * TAU) / 7.3);
       bones.hips.rotation.z += 0.012 * sway;
       bones.spine.rotation.z += -0.014 * sway;
-      bones.head.rotation.z += 0.018 * Math.sin((t * TAU) / 5.1 + 1);
+      // The tracked head has its own small motion; the idle head roll on top would wobble it twice.
+      bones.head.rotation.z += 0.018 * (1 - w) * Math.sin((t * TAU) / 5.1 + 1);
     }
 
     // Look-at: eyes move first and most, the head follows with damping.
     this.lookShown.lerp(this.look, 1 - Math.exp(-7 * dt));
-    const lx = this.lookShown.x;
-    const ly = this.lookShown.y;
+    // Camera tracking replaces the pointer look-at: her eyes then look at the visitor.
+    const lx = this.lookShown.x * (1 - w);
+    const ly = this.lookShown.y * (1 - w);
     bones.neck.rotation.y += lx * 0.16;
     bones.head.rotation.y += lx * 0.3;
     bones.neck.rotation.x += -ly * 0.07;
     bones.head.rotation.x += -ly * 0.16;
     bones.chest.rotation.y += lx * 0.05;
+
+    // Tracked head: the neck takes part of the turn, so it bends like a real neck.
+    const head = this.trackShown;
+    bones.chest.rotation.y += head.yaw * 0.1 * w;
+    bones.neck.rotation.y += head.yaw * 0.35 * w;
+    bones.head.rotation.y += head.yaw * 0.55 * w;
+    bones.neck.rotation.x += head.pitch * 0.4 * w;
+    bones.head.rotation.x += head.pitch * 0.6 * w;
+    bones.neck.rotation.z += head.roll * 0.4 * w;
+    bones.head.rotation.z += head.roll * 0.6 * w;
 
     // Blink: closes in 60 ms, opens in 110 ms; sometimes a double blink.
     if (this.blinkTime < 0 && t >= this.nextBlink) {
@@ -190,10 +226,14 @@ export class Animator {
     }
 
     const talking = t < this.talkUntil;
+    const talk = talking ? 0.35 + 0.35 * Math.sin(t * 19) + 0.2 * Math.sin(t * 31) : 0;
     face.set({
       ...expressions[this.expression],
-      eyeOpen,
-      mouthOpen: talking ? 0.35 + 0.35 * Math.sin(t * 19) + 0.2 * Math.sin(t * 31) : 0,
+      // While tracked, the visitor's own blinks replace the random ones.
+      eyeOpen: eyeOpen + (1 - eyeOpen) * w,
+      blinkLeft: head.blinkLeft * w,
+      blinkRight: head.blinkRight * w,
+      mouthOpen: talk + (head.mouthOpen - talk) * w,
       lookX: lx,
       lookY: ly,
     });
@@ -202,5 +242,28 @@ export class Animator {
       this.sayUntil = 0;
       this.onSay(null);
     }
+  }
+
+  /** Eases the tracking weight and the shown face toward the newest camera face; returns the weight. */
+  private updateTracking(dt: number) {
+    const face = this.tracked;
+    const live = face !== null && this.clock - this.trackedAt < TRACK_LOST;
+    this.trackWeight = THREE.MathUtils.clamp(this.trackWeight + (live ? dt : -dt) / TRACK_FADE, 0, 1);
+    if (live) {
+      // The camera gives 15–30 faces a second; easing fills the frames between them.
+      // Blinks must stay fast, or a blink never fully closes.
+      const head = 1 - Math.exp(-14 * dt);
+      const eyes = 1 - Math.exp(-35 * dt);
+      const mouth = 1 - Math.exp(-18 * dt);
+      const s = this.trackShown;
+      const clamp = THREE.MathUtils.clamp;
+      s.yaw += (clamp(face.yaw, -TRACK_LIMIT.yaw, TRACK_LIMIT.yaw) - s.yaw) * head;
+      s.pitch += (clamp(face.pitch, -TRACK_LIMIT.pitch, TRACK_LIMIT.pitch) - s.pitch) * head;
+      s.roll += (clamp(face.roll, -TRACK_LIMIT.roll, TRACK_LIMIT.roll) - s.roll) * head;
+      s.blinkLeft += (face.blinkLeft - s.blinkLeft) * eyes;
+      s.blinkRight += (face.blinkRight - s.blinkRight) * eyes;
+      s.mouthOpen += (face.mouthOpen - s.mouthOpen) * mouth;
+    }
+    return this.trackWeight;
   }
 }

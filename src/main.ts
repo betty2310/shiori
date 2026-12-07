@@ -4,6 +4,9 @@ import { Animator } from './animator';
 import { actions } from './actions';
 import { loadShiori } from './model';
 import { finishLoading, model, modelUrl } from './loading';
+import { closeCamera, cameraProblem, openCamera, type CameraProblem } from './camera';
+import { FaceRig, type TrackedFace } from './face-rig';
+import type { FaceTracker } from './tracking';
 
 const params = new URLSearchParams(location.search);
 const TEST = params.has('test');
@@ -248,6 +251,135 @@ canvas.addEventListener('pointerup', (e) => {
   if (raycaster.intersectObjects(shiori.pickables, false).length > 0) animator.play('poke');
 });
 
+// ───────────── Camera mode: the visitor's face moves her head, eyes and mouth ─────────────
+const cameraToggle = document.querySelector<HTMLButtonElement>('#camera-toggle')!;
+const cameraSheet = document.querySelector<HTMLElement>('#camera-sheet')!;
+const cameraPanel = document.querySelector<HTMLElement>('#camera-panel')!;
+const cameraVideo = document.querySelector<HTMLVideoElement>('#camera-video')!;
+const cameraStatus = document.querySelector<HTMLElement>('#camera-status')!;
+const mirrorButton = cameraPanel.querySelector<HTMLButtonElement>('[data-camera="mirror"]')!;
+
+type CameraState = 'off' | 'opening' | 'loading' | 'searching' | 'calibrating' | 'tracking' | 'error';
+const CAMERA_TEXT: Record<Exclude<CameraState, 'off' | 'error'>, string> = {
+  opening: 'Đang mở camera…',
+  loading: 'Đang tải bộ nhận diện khuôn mặt…',
+  searching: 'Chưa thấy khuôn mặt. Nhìn vào camera nhé.',
+  calibrating: 'Giữ đầu thẳng một chút…',
+  tracking: 'Shiori đang bắt chước bạn',
+};
+const PROBLEM_TEXT: Record<CameraProblem | 'tracker', string> = {
+  denied: 'Camera bị chặn. Shiori nhìn theo con trỏ. Bật lại trong cài đặt trang.',
+  missing: 'Không tìm thấy camera. Shiori nhìn theo con trỏ.',
+  busy: 'Camera đang được ứng dụng khác dùng. Đóng ứng dụng đó rồi thử lại.',
+  insecure: 'Camera chỉ chạy trên trang HTTPS.',
+  failed: 'Không bật được camera. Shiori nhìn theo con trỏ.',
+  tracker: 'Không tải được bộ nhận diện khuôn mặt. Kiểm tra mạng rồi thử lại.',
+};
+
+const rig = new FaceRig();
+let cameraState: CameraState = 'off';
+let cameraStream: MediaStream | null = null;
+let tracker: FaceTracker | null = null;
+let lastFace: TrackedFace | null = null;
+let missedFaces = 0;
+// Each start gets a number, so a Stop during the slow start wins over the start.
+let cameraRun = 0;
+
+function setCameraState(state: CameraState, text = '') {
+  cameraState = state;
+  cameraPanel.hidden = state === 'off';
+  cameraPanel.dataset.state = state;
+  cameraToggle.setAttribute('aria-pressed', String(state !== 'off' && state !== 'error'));
+  if (state !== 'off') cameraStatus.textContent = state === 'error' ? text : CAMERA_TEXT[state];
+}
+
+function setMirror(on: boolean) {
+  rig.mirror = on;
+  cameraPanel.classList.toggle('is-mirrored', on);
+  mirrorButton.setAttribute('aria-pressed', String(on));
+}
+setMirror(params.get('mirror') !== '0');
+
+function stopCamera() {
+  cameraRun++;
+  closeCamera(cameraVideo, cameraStream);
+  cameraStream = null;
+  lastFace = null;
+  animator.setTracking(null);
+  setCameraState('off');
+}
+
+async function startCamera() {
+  const run = ++cameraRun;
+  cameraSheet.hidden = true;
+  setCameraState('opening');
+  try {
+    // First in the tap, before any other wait, so the browser shows its permission prompt.
+    cameraStream = await openCamera(cameraVideo);
+  } catch (error) {
+    if (run !== cameraRun) return;
+    console.warn('Camera mode: no camera.', error);
+    setCameraState('error', PROBLEM_TEXT[cameraProblem(error)]);
+    return;
+  }
+  if (run !== cameraRun) return closeCamera(cameraVideo, cameraStream);
+  if (!tracker) {
+    setCameraState('loading');
+    try {
+      const { FaceTracker } = await import('./tracking');
+      tracker ??= await FaceTracker.create(params.get('tracker') === 'cpu');
+    } catch (error) {
+      console.warn('Camera mode: the face tracker did not load.', error);
+      if (run !== cameraRun) return;
+      closeCamera(cameraVideo, cameraStream);
+      cameraStream = null;
+      setCameraState('error', PROBLEM_TEXT.tracker);
+      return;
+    }
+    if (run !== cameraRun) return;
+  }
+  rig.recenter();
+  setCameraState('searching');
+}
+
+/** One step of camera mode, from the frame loop. */
+function trackFace(now: number) {
+  if (!tracker || !cameraStream || cameraState === 'off' || cameraState === 'error') return;
+  const raw = tracker.poll(cameraVideo, now);
+  if (raw === undefined) return;
+  lastFace = raw && rig.solve(raw);
+  // Two misses in a row: the face left the picture, so she goes back to idle. One miss is noise.
+  missedFaces = raw ? 0 : missedFaces + 1;
+  if (lastFace) animator.setTracking(lastFace);
+  else if (missedFaces >= 2) animator.setTracking(null);
+  setCameraState(lastFace ? 'tracking' : raw ? 'calibrating' : 'searching');
+}
+
+cameraToggle.addEventListener('click', () => {
+  if (cameraState === 'off' || cameraState === 'error') {
+    cameraPanel.hidden = true;
+    cameraSheet.hidden = false;
+    cameraSheet.querySelector<HTMLButtonElement>('.sheet-start')!.focus();
+  } else {
+    stopCamera();
+  }
+});
+cameraSheet.querySelector('.sheet-start')!.addEventListener('click', startCamera);
+cameraSheet.querySelector('.sheet-cancel')!.addEventListener('click', () => {
+  cameraSheet.hidden = true;
+  cameraToggle.focus();
+});
+cameraSheet.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') cameraSheet.querySelector<HTMLButtonElement>('.sheet-cancel')!.click();
+});
+cameraPanel.querySelector('[data-camera="stop"]')!.addEventListener('click', stopCamera);
+cameraPanel.querySelector('[data-camera="recenter"]')!.addEventListener('click', () => rig.recenter());
+mirrorButton.addEventListener('click', () => {
+  setMirror(!rig.mirror);
+  // The neutral pose was measured in the other mirror mode.
+  rig.recenter();
+});
+
 // ───────────── Loop ─────────────
 // Compile the shaders before the first frame: with KHR_parallel_shader_compile the browser
 // compiles them off the main thread, so the loading screen keeps moving.
@@ -270,6 +402,7 @@ function frame(now: number) {
   const real = Math.min((now - last) / 1000, 0.1);
   last = now;
   if (real > 0) fps += (1 / real - fps) * 0.05;
+  trackFace(now);
   if (!paused) animator.update(TEST ? FIXED_DT : real);
   // A paused test page draws once per frame at most, after a test steps time or changes the view.
   // Software WebGL is slow: a draw per step would queue seconds of GPU work for the next test.
@@ -367,6 +500,18 @@ if (TEST) {
       get springPenetrations() {
         return shiori.springs.penetrations();
       },
+      get tracking() {
+        return {
+          state: cameraState,
+          weight: animator.trackingWeight,
+          face: lastFace,
+          mirror: rig.mirror,
+          delegate: tracker?.delegate ?? null,
+          ms: tracker?.ms ?? 0,
+        };
+      },
+      /** Sends a camera face straight to the animator, as the tracker does (null: face lost). */
+      track: (face: TrackedFace | null) => animator.setTracking(face),
       get vrmExpressions() {
         const em = shiori.vrm.expressionManager;
         return em ? Object.fromEntries(em.expressions.map((e) => [e.expressionName, e.weight])) : null;
