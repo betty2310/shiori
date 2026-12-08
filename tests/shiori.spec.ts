@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { actions } from '../src/actions';
-import type { TrackedFace } from '../src/face-rig';
+import { restMouth, type TrackedFace } from '../src/face-rig';
 
 /** The page API that `?test=1` exposes as window.__shiori (see src/main.ts). */
 export interface ShioriApi {
@@ -259,14 +259,14 @@ test('look-at: head and iris follow the target to both sides', async ({ page }) 
 test('camera tracking: a face turns her head, closes one eye and opens her mouth over idle and actions', async ({ page }) => {
   await open(page);
   // Her own left eye only, turned toward her left: every channel differs from its mirror image.
-  const face = { yaw: 0.5, pitch: 0, roll: 0, blinkLeft: 1, blinkRight: 0, mouthOpen: 1 };
+  const face: TrackedFace = { yaw: 0.5, pitch: 0, roll: 0, blinkLeft: 1, blinkRight: 0, mouth: { ...restMouth(), aa: 1 } };
   const feed = (seconds: number, action?: string) =>
     page.evaluate(
       ([face, seconds, action]) => {
         const s = window.__shiori;
         if (action) s.play(action as string);
         // The camera sends a face 30 times a second.
-        for (let t = 0; t < (seconds as number); t += 1 / 30) (s.track(face as never), s.advance(1 / 30));
+        for (let t = 0; t < (seconds as number); t += 1 / 30) (s.track(face as TrackedFace), s.advance(1 / 30));
         const vrm = s.vrmExpressions;
         return { weight: s.tracking.weight, yaw: s.headYaw, action: s.currentAction, blink: vrm.blink, blinkLeft: vrm.blinkLeft, blinkRight: vrm.blinkRight, aa: vrm.aa };
       },
@@ -299,6 +299,51 @@ test('camera tracking: a face turns her head, closes one eye and opens her mouth
   expect(after.mid).toBeLessThan(0.95);
   expect(after).toMatchObject({ weight: 0, blinkLeft: 0, aa: 0 });
   expect(Math.abs(after.yaw)).toBeLessThan(0.05);
+});
+
+test('camera tracking: the camera owns her face; the mouth is fast, a smile eases, closed eyes in a smile are arcs', async ({ page }) => {
+  await open(page);
+  const rest: TrackedFace = { yaw: 0, pitch: 0, roll: 0, blinkLeft: 0, blinkRight: 0, mouth: restMouth() };
+  /** Sends one face 30 times a second, as the camera does, and reads the VRM weights. */
+  const feed = (face: TrackedFace, seconds: number) =>
+    page.evaluate(
+      ([face, seconds]) => {
+        const s = window.__shiori;
+        for (let t = 0; t < (seconds as number) - 1e-6; t += 1 / 30) (s.track(face as TrackedFace), s.advance(1 / 30));
+        return s.vrmExpressions;
+      },
+      [face, seconds] as const,
+    );
+
+  // The Happy button closes her eyes and opens her mouth. A relaxed camera face replaces all of it.
+  await page.evaluate(() => window.__shiori.setExpression('happy'));
+  const relaxed = await feed(rest, 1);
+  for (const name of ['happy', 'relaxed', 'aa', 'blink', 'mouthSmile', 'eyeSmile']) expect(relaxed[name], name).toBeLessThan(0.01);
+
+  // A laugh starts: two camera frames later (67 ms) the mouth is open, and the smile is on its way.
+  const laugh = { ...rest, mouth: { ...restMouth(), aa: 1, smile: 1, eyeSmile: 1 } };
+  const start = await feed(laugh, 2 / 30);
+  expect(start.aa).toBeGreaterThan(0.8);
+  expect(start.mouthSmile).toBeGreaterThan(0.3);
+  expect(start.mouthSmile).toBeLessThan(0.8);
+  const full = await feed(laugh, 1);
+  expect(full).toMatchObject({ happy: 0, blink: 0, eyeJoyLeft: 0, eyeJoyRight: 0 });
+  for (const name of ['aa', 'mouthSmile', 'eyeSmile']) expect(full[name], name).toBeGreaterThan(0.98);
+
+  // Her left eye closes in the laugh: that eye becomes an arc, and no plain blink adds to it.
+  const wink = await feed({ ...laugh, blinkLeft: 1 }, 0.5);
+  expect(wink.eyeJoyLeft).toBeGreaterThan(0.95);
+  for (const name of ['eyeJoyRight', 'blink', 'blinkLeft', 'blinkRight']) expect(wink[name], name).toBeLessThan(0.05);
+
+  // The mouth shuts: three camera frames later (100 ms) it is closed, and the smile fades slower.
+  const shut = await feed(rest, 3 / 30);
+  expect(shut.aa).toBeLessThan(0.1);
+  expect(shut.mouthSmile).toBeGreaterThan(0.2);
+
+  // The camera stops: the Happy button has her face again.
+  const after = await page.evaluate(() => (window.__shiori.track(null), window.__shiori.advance(2), window.__shiori.vrmExpressions));
+  expect(after.happy).toBeGreaterThan(0.9);
+  expect(after.mouthSmile).toBe(0);
 });
 
 test('face: the happy face does not fold a blink on top of its closed eyes', async ({ page }) => {

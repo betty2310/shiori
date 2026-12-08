@@ -67,21 +67,40 @@ export class FaceTracker {
     if (now - this.lastRun < Math.max(this.baseGap, this.ms * 1.5)) return undefined;
     this.lastVideoTime = video.currentTime;
     this.lastRun = now;
-    // Timestamps must always grow, or MediaPipe stops the task.
-    this.lastStamp = Math.max(Math.round(now), this.lastStamp + 1);
     const start = performance.now();
-    const result = this.landmarker.detectForVideo(video, this.lastStamp);
+    const face = this.detect(video, now);
     const took = performance.now() - start;
     this.ms = this.ms ? this.ms + (took - this.ms) * 0.1 : took;
-    return toRawFace(result);
+    return face;
+  }
+
+  /** Detects on one frame now, with no rate limit. scripts/record-face.mjs records test data with it. */
+  detect(frame: HTMLVideoElement | HTMLImageElement, now: number): RawFace | null {
+    // Timestamps must always grow, or MediaPipe stops the task.
+    this.lastStamp = Math.max(Math.round(now), this.lastStamp + 1);
+    const result = this.landmarker.detectForVideo(frame, this.lastStamp);
+    const [width, height] = frame instanceof HTMLVideoElement ? [frame.videoWidth, frame.videoHeight] : [frame.naturalWidth, frame.naturalHeight];
+    return toRawFace(result, width, height);
   }
 }
 
-function toRawFace(result: FaceLandmarkerResult): RawFace | null {
+// Face mesh points: the inner edges of the lips, the mouth corners, the outer eye corners.
+const UPPER_LIP = 13;
+const LOWER_LIP = 14;
+const MOUTH_CORNERS = [61, 291] as const;
+const EYE_CORNERS = [33, 263] as const;
+
+function toRawFace(result: FaceLandmarkerResult, width: number, height: number): RawFace | null {
   const shapes = result.faceBlendshapes[0]?.categories;
   const matrix = result.facialTransformationMatrixes?.[0]?.data;
-  if (!shapes || !matrix) return null;
+  const points = result.faceLandmarks[0];
+  if (!shapes || !matrix || !points) return null;
   const blendshapes: Record<string, number> = {};
   for (const c of shapes) blendshapes[c.categoryName] = c.score;
-  return { blendshapes, matrix: [...matrix] };
+  // Landmarks are fractions of the picture, and z has the scale of x. In pixels and in 3D, a
+  // distance on the face stays the same when the head turns (measured: 1% at a 30° turn).
+  const distance = (a: number, b: number) =>
+    Math.hypot((points[a].x - points[b].x) * width, (points[a].y - points[b].y) * height, (points[a].z - points[b].z) * width);
+  const eyes = distance(...EYE_CORNERS);
+  return { blendshapes, matrix: [...matrix], lips: { gap: distance(UPPER_LIP, LOWER_LIP) / eyes, width: distance(...MOUTH_CORNERS) / eyes } };
 }

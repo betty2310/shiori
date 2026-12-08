@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
+import { VRMExpression, VRMExpressionMorphTargetBind, VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
+import { restMouth, type MouthPose } from './face-rig';
 
 /**
  * Loads Shirogane Shiori's VRM (made in VRoid Studio, finished by blender/build.py)
@@ -22,6 +23,8 @@ export interface FaceState {
   eye: EyeShape;
   mouth: MouthShape;
   mouthOpen: number; // 0..1, for talking
+  tracked: MouthPose; // the camera's mouth and smile, already scaled by the tracking weight
+  trackWeight: number; // 0..1; at 1 the camera owns her face and the expression above has no effect
   lookX: number; // -1..1, viewer-left to viewer-right
   lookY: number; // -1..1, down to up
 }
@@ -79,8 +82,50 @@ const EXPRESSION_WEIGHTS: Record<string, Record<string, number>> = {
   sleepy: { relaxed: 0.4, blink: 0.75 },
 };
 
+/**
+ * Camera mode's own expressions → the face morph that each one drives. The VRM file has these
+ * morphs, but it binds them only inside its full-face emotions: `happy` closes the eyes and opens
+ * the mouth at the same time. A mirrored face needs the smile and the eyes apart, so the site
+ * binds them when it loads the model. The VRM file does not change.
+ */
+const TRACKING_MORPHS = {
+  mouthSmile: 'Fcl_MTH_Fun', // closed smile; adds to the vowels (with aa: a laugh)
+  mouthFrown: 'Fcl_MTH_Angry',
+  eyeSmile: 'Fcl_EYE_Fun', // lids half lowered, as in a smile
+  eyeJoyLeft: 'Fcl_EYE_Joy_L', // eye closed to a laughing arc
+  eyeJoyRight: 'Fcl_EYE_Joy_R',
+};
+/** Every expression that redraw() writes, each frame. */
+const WRITTEN = ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'ih', 'ou', 'ee', 'oh', 'blink', 'blinkLeft', 'blinkRight', ...Object.keys(TRACKING_MORPHS)];
+
+function addTrackingExpressions(vrm: VRM) {
+  const meshes: THREE.Mesh[] = [];
+  vrm.scene.traverse((o) => {
+    if ((o as THREE.Mesh).morphTargetDictionary) meshes.push(o as THREE.Mesh);
+  });
+  for (const [name, morph] of Object.entries(TRACKING_MORPHS)) {
+    // A model without the morph (?vrm=<url>) keeps the expression at no effect.
+    const primitives = meshes.filter((m) => morph in m.morphTargetDictionary!);
+    if (primitives.length === 0) continue;
+    const expression = new VRMExpression(name);
+    expression.addBind(new VRMExpressionMorphTargetBind({ primitives, index: primitives[0].morphTargetDictionary![morph], weight: 1 }));
+    vrm.expressionManager?.registerExpression(expression);
+  }
+}
+
 export class VrmFace {
-  readonly state: FaceState = { eyeOpen: 1, blinkLeft: 0, blinkRight: 0, eye: 'normal', mouth: 'smile', mouthOpen: 0, lookX: 0, lookY: 0 };
+  readonly state: FaceState = {
+    eyeOpen: 1,
+    blinkLeft: 0,
+    blinkRight: 0,
+    eye: 'normal',
+    mouth: 'smile',
+    mouthOpen: 0,
+    tracked: restMouth(),
+    trackWeight: 0,
+    lookX: 0,
+    lookY: 0,
+  };
   constructor(private vrm: VRM) {}
 
   set(expr: Partial<FaceState>) {
@@ -91,21 +136,34 @@ export class VrmFace {
   redraw() {
     const em = this.vrm.expressionManager;
     if (em) {
-      const { eye, mouth } = this.state;
+      const { eye, mouth, tracked } = this.state;
       const name = eye === 'normal' ? (mouth === 'flat' ? 'shy' : 'calm') : eye === 'closed' ? 'sleepy' : eye;
-      const want = { ...(EXPRESSION_WEIGHTS[name] ?? {}) };
+      // The emotions move the full face, mouth included, so they fade out while the camera drives it.
+      const want: Record<string, number> = {};
+      for (const [key, weight] of Object.entries(EXPRESSION_WEIGHTS[name] ?? {})) want[key] = weight * (1 - this.state.trackWeight);
       // The happy face already closes her eyes to arcs; a full blink on top folds the lids twice.
       const open = 1 - (want.happy ?? 0);
       const both = Math.max(want.blink ?? 0, 1 - this.state.eyeOpen);
-      const left = Math.max(both, this.state.blinkLeft) * open;
-      const right = Math.max(both, this.state.blinkRight) * open;
+      let left = Math.max(both, this.state.blinkLeft) * open;
+      let right = Math.max(both, this.state.blinkRight) * open;
+      // An eye that closes in a smile closes to a laughing arc, not to a plain blink.
+      want.eyeJoyLeft = left * tracked.smile;
+      want.eyeJoyRight = right * tracked.smile;
+      // The smiling lids are half a blink already, and the arcs replace them.
+      want.eyeSmile = tracked.eyeSmile * (1 - Math.max(want.eyeJoyLeft, want.eyeJoyRight));
+      const plain = (1 - tracked.smile) * (1 - 0.5 * want.eyeSmile);
+      left *= plain;
+      right *= plain;
       // The shared closure goes to blink and the rest to one eye: the morphs add up, so each eye
       // closes by exactly its own amount.
       want.blink = Math.min(left, right);
       want.blinkLeft = left - want.blink;
       want.blinkRight = right - want.blink;
-      want.aa = this.state.mouthOpen * 0.8;
-      for (const name of ['happy', 'angry', 'sad', 'relaxed', 'surprised', 'aa', 'blink', 'blinkLeft', 'blinkRight']) em.setValue(name, want[name] ?? 0);
+      want.aa = this.state.mouthOpen * 0.8 + tracked.aa;
+      for (const vowel of ['ih', 'ou', 'ee', 'oh'] as const) want[vowel] = tracked[vowel];
+      want.mouthSmile = tracked.smile;
+      want.mouthFrown = tracked.frown;
+      for (const name of WRITTEN) em.setValue(name, want[name] ?? 0);
     }
     const lookAt = this.vrm.lookAt;
     if (lookAt) {
@@ -268,6 +326,7 @@ export async function loadShiori(data: ArrayBuffer, url: string): Promise<Shiori
     }
   };
 
+  addTrackingExpressions(vrm);
   const face = new VrmFace(vrm);
   const springs = new VrmSprings(vrm, () => {
     syncPose();

@@ -268,7 +268,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (raycaster.intersectObjects(shiori.pickables, false).length > 0) api.play('poke');
 });
 
-// ───────────── Camera mode: the visitor's face moves her head, eyes and mouth ─────────────
+// ───────────── Camera mode: the visitor's face moves her head, eyes, mouth and smile ─────────────
 const cameraToggle = document.querySelector<HTMLButtonElement>('#camera-toggle')!;
 const cameraSheet = document.querySelector<HTMLElement>('#camera-sheet')!;
 const cameraPanel = document.querySelector<HTMLElement>('#camera-panel')!;
@@ -284,7 +284,7 @@ const CAMERA_TEXT: Record<Exclude<CameraState, 'off' | 'error'>, string> = {
   opening: 'Đang mở camera…',
   loading: 'Đang tải bộ nhận diện khuôn mặt…',
   searching: 'Chưa thấy khuôn mặt. Nhìn vào camera nhé.',
-  calibrating: 'Giữ đầu thẳng một chút…',
+  calibrating: 'Giữ đầu thẳng, mặt thả lỏng một chút…',
   tracking: 'Shiori đang bắt chước bạn',
 };
 const PROBLEM_TEXT: Record<CameraProblem | 'tracker', string> = {
@@ -297,6 +297,9 @@ const PROBLEM_TEXT: Record<CameraProblem | 'tracker', string> = {
 };
 
 const rig = new FaceRig();
+// Tuning by hand: ?mouth=1.3 opens her mouth more for the same face, ?smile=1.3 makes her smile more.
+rig.gain.open = Number(params.get('mouth')) || 1;
+rig.gain.smile = Number(params.get('smile')) || 1;
 let cameraState: CameraState = 'off';
 let cameraStream: MediaStream | null = null;
 let tracker: FaceTracker | null = null;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { actions, idlePose, type Action, type Pose, type Vec3 } from './actions';
 import { expressions, type Shiori } from './model';
-import type { TrackedFace } from './face-rig';
+import { MOUTH_CHANNELS, restMouth, type MouthChannel, type TrackedFace } from './face-rig';
 
 const TAU = Math.PI * 2;
 const ZERO: Vec3 = [0, 0, 0];
@@ -12,13 +12,28 @@ const TRACK_LIMIT = { yaw: 0.7, pitch: 0.52, roll: 0.44 };
 // main.ts ends tracking when the camera sees no face; this catches a tracker that stalls.
 const TRACK_LOST = 1;
 const TRACK_FADE = 0.5; // time to blend tracking in or out
+/**
+ * How fast each mouth channel follows the camera, per second: [toward more, toward less]. Speech
+ * needs a fast mouth (time constant 25 to 40 ms). A smile that eases in looks calm, and its slower
+ * way back hides the flicker of a smile score that is near its threshold.
+ */
+const MOUTH_RATE: Record<MouthChannel, [more: number, less: number]> = {
+  aa: [40, 30],
+  ih: [30, 24],
+  ou: [30, 24],
+  ee: [30, 24],
+  oh: [30, 24],
+  smile: [16, 10],
+  frown: [12, 8],
+  eyeSmile: [12, 8],
+};
 
 /**
  * Drives the model every frame. Layers, in order:
  *   1. key-pose blending of the current action (falls back to the idle pose),
  *   2. damping toward that target, so an interrupted action never snaps,
  *   3. procedural life: breathing, sway, blinking, look-at, talking mouth; camera tracking
- *      blends over the head, eyes and mouth by a 0..1 weight while the body keeps its pose,
+ *      blends over the head and the face by a 0..1 weight while the body keeps its pose,
  *   4. the VRM update: spring chains (hair, braid tassel, skirt) react to the final pose,
  *      and the face state becomes VRM expressions and look-at.
  */
@@ -42,7 +57,8 @@ export class Animator {
   private sayUntil = 0;
   private tracked: TrackedFace | null = null;
   private trackedAt = -Infinity;
-  private trackShown: TrackedFace = { yaw: 0, pitch: 0, roll: 0, blinkLeft: 0, blinkRight: 0, mouthOpen: 0 };
+  private trackShown: TrackedFace = { yaw: 0, pitch: 0, roll: 0, blinkLeft: 0, blinkRight: 0, mouth: restMouth() };
+  private trackedMouth = restMouth();
   private trackWeight = 0;
 
   constructor(
@@ -82,7 +98,7 @@ export class Animator {
     if (face) this.trackedAt = this.clock;
   }
 
-  /** 0 = idle animation only, 1 = the camera drives her head, eyes and mouth. */
+  /** 0 = idle animation only, 1 = the camera drives her head and her face. */
   get trackingWeight() {
     return this.trackWeight;
   }
@@ -227,13 +243,16 @@ export class Animator {
 
     const talking = t < this.talkUntil;
     const talk = talking ? 0.35 + 0.35 * Math.sin(t * 19) + 0.2 * Math.sin(t * 31) : 0;
+    for (const channel of MOUTH_CHANNELS) this.trackedMouth[channel] = head.mouth[channel] * w;
     face.set({
       ...expressions[this.expression],
-      // While tracked, the visitor's own blinks replace the random ones.
+      // While tracked, the visitor's own blinks and mouth replace the random blinks and the talking mouth.
       eyeOpen: eyeOpen + (1 - eyeOpen) * w,
       blinkLeft: head.blinkLeft * w,
       blinkRight: head.blinkRight * w,
-      mouthOpen: talk + (head.mouthOpen - talk) * w,
+      mouthOpen: talk * (1 - w),
+      tracked: this.trackedMouth,
+      trackWeight: w,
       lookX: lx,
       lookY: ly,
     });
@@ -254,7 +273,6 @@ export class Animator {
       // Blinks must stay fast, or a blink never fully closes.
       const head = 1 - Math.exp(-14 * dt);
       const eyes = 1 - Math.exp(-35 * dt);
-      const mouth = 1 - Math.exp(-18 * dt);
       const s = this.trackShown;
       const clamp = THREE.MathUtils.clamp;
       s.yaw += (clamp(face.yaw, -TRACK_LIMIT.yaw, TRACK_LIMIT.yaw) - s.yaw) * head;
@@ -262,7 +280,10 @@ export class Animator {
       s.roll += (clamp(face.roll, -TRACK_LIMIT.roll, TRACK_LIMIT.roll) - s.roll) * head;
       s.blinkLeft += (face.blinkLeft - s.blinkLeft) * eyes;
       s.blinkRight += (face.blinkRight - s.blinkRight) * eyes;
-      s.mouthOpen += (face.mouthOpen - s.mouthOpen) * mouth;
+      for (const channel of MOUTH_CHANNELS) {
+        const change = face.mouth[channel] - s.mouth[channel];
+        s.mouth[channel] += change * (1 - Math.exp(-MOUTH_RATE[channel][change > 0 ? 0 : 1] * dt));
+      }
     }
     return this.trackWeight;
   }
