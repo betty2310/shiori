@@ -266,7 +266,7 @@ header.brand h1 small::before {
   box-shadow: 0 1px 3px rgba(34, 29, 36, 0.15);
 }
 
-/* Desktop has two tabs: Điều khiển (actions and expressions) and Camera. */
+/* Desktop has two tabs: Controls (actions and expressions) and Camera. */
 #panel .tabs [data-tab='actions'],
 #panel .tabs [data-tab='expressions'] {
   display: none;

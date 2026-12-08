@@ -76,7 +76,7 @@ export const actions: Record<string, Action> = {
     label: '👋 Wave',
     keys: [
       { t: 0, pose: {} },
-      { t: 0.35, pose: ARM_UP, face: 'happy', say: 'Chào các cậu!' },
+      { t: 0.35, pose: ARM_UP, face: 'happy', say: 'Hi everyone!' },
       ...wave(0.55, 6, 0.22),
       { t: 2.0, pose: ARM_UP },
       { t: 2.5, pose: {}, face: 'calm' },
@@ -87,7 +87,7 @@ export const actions: Record<string, Action> = {
     label: '🙇 Bow',
     keys: [
       { t: 0, pose: {} },
-      { t: 0.5, pose: BOW, face: 'sleepy', say: 'Rất hân hạnh được gặp gỡ HEDSPI Nichibu!' },
+      { t: 0.5, pose: BOW, face: 'sleepy', say: 'Nice to meet you, HEDSPI Nichibu!' },
       { t: 1.6, pose: BOW },
       { t: 2.2, pose: {}, face: 'calm' },
     ],
@@ -97,7 +97,7 @@ export const actions: Record<string, Action> = {
     label: '📕 Peek',
     keys: [
       { t: 0, pose: {} },
-      { t: 0.5, pose: PEEK, face: 'smug', say: '...Thông báo sinh hoạt 19/11' },
+      { t: 0.5, pose: PEEK, face: 'smug', say: '...Club meeting notice, 19/11' },
       { t: 2.6, pose: PEEK },
       { t: 3.1, pose: {}, face: 'calm' },
     ],
@@ -108,7 +108,7 @@ export const actions: Record<string, Action> = {
     keys: [
       { t: 0, pose: {} },
       { t: 0.6, pose: READ, face: 'calm' },
-      { t: 1.1, pose: READ, say: 'Hán tự... thú vị ghê.' },
+      { t: 1.1, pose: READ, say: 'Kanji... so interesting.' },
       { t: 3.2, pose: { ...READ, head: [0.32, -0.12, -0.05] } },
       { t: 3.6, pose: READ },
       { t: 4.1, pose: {}, face: 'calm' },
@@ -152,7 +152,7 @@ export const actions: Record<string, Action> = {
     label: 'Poke',
     keys: [
       { t: 0, pose: {} },
-      { t: 0.12, pose: { rootPos: [0, 0.035, 0], spine: [-0.06, 0, 0], head: [-0.1, 0, -0.06], upperArmR: [0.05, 0, -0.4], forearmR: [-0.5, 0, 0] }, face: 'surprised', say: 'Ơ?!' },
+      { t: 0.12, pose: { rootPos: [0, 0.035, 0], spine: [-0.06, 0, 0], head: [-0.1, 0, -0.06], upperArmR: [0.05, 0, -0.4], forearmR: [-0.5, 0, 0] }, face: 'surprised', say: 'Eh?!' },
       { t: 0.5, pose: { head: [0.05, 0, -0.12], upperArmR: [0.05, 0, -0.25] }, face: 'shy' },
       { t: 1.3, pose: { head: [0.05, 0, -0.12] }, face: 'happy' },
       { t: 1.8, pose: {}, face: 'calm' },

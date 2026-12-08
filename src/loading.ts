@@ -48,14 +48,14 @@ function showProgress(loaded: number, total: number) {
 function showError(error: unknown): Promise<void> {
   console.warn('Shiori failed to load:', error);
   const reason = error instanceof Error ? error.message : String(error);
-  const offline = !navigator.onLine ? 'Bạn đang ngoại tuyến. ' : '';
-  show('error', 'Không tải được Shiori', `${offline}Kiểm tra kết nối mạng rồi thử lại. (${reason})`);
+  const offline = !navigator.onLine ? 'You are offline. ' : '';
+  show('error', 'Could not load Shiori', `${offline}Check your network connection and try again. (${reason})`);
   retry.focus();
   return new Promise((resolve) => retry.addEventListener('click', () => resolve(), { once: true }));
 }
 
 async function download(url: string): Promise<ArrayBuffer> {
-  show('download', 'Đang tải Shiori…', '');
+  show('download', 'Loading Shiori…', '');
   showProgress(0, 0);
   const response = await fetch(url);
   if (!response.ok || !response.body) throw new Error(`HTTP ${response.status}`);
@@ -88,7 +88,7 @@ async function downloadModel(): Promise<ArrayBuffer> {
   for (;;) {
     try {
       const data = await download(modelUrl);
-      show('prepare', 'Đang chuẩn bị Shiori…', 'Dựng mô hình 3D');
+      show('prepare', 'Preparing Shiori…', 'Building the 3D model');
       return data;
     } catch (error) {
       await showError(error);

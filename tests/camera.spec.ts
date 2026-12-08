@@ -160,9 +160,12 @@ test('camera mode: the webcam face turns her head, winks one eye, opens her mout
   const foreign: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // MediaPipe prints one info line through console.error. Full Chromium (this project) also asks
-  // for /favicon.ico, which the site does not have.
+  // for /favicon.ico, which the site does not have. On a slow machine the test passes the 60 s
+  // mark, and Chrome logs the blocked metrics post; the end of the test checks that block.
   const noise = (m: { text(): string; location(): { url: string } }) =>
-    m.text().includes('TensorFlow Lite XNNPACK') || m.location().url.endsWith('/favicon.ico');
+    m.text().includes('TensorFlow Lite XNNPACK') ||
+    m.location().url.endsWith('/favicon.ico') ||
+    m.text().includes('odml.pa.googleapis.com');
   page.on('console', (m) => m.type() === 'error' && !noise(m) && errors.push(m.text()));
   page.on('response', (r) => r.status() >= 400 && errors.push(`${r.status()} ${r.url()}`));
   page.on('request', (r) => {
@@ -176,11 +179,11 @@ test('camera mode: the webcam face turns her head, winks one eye, opens her mout
   // It asks first, and says what happens to the video.
   await page.locator('#camera-toggle').click();
   await expect(page.locator('#camera-sheet')).toBeVisible();
-  await expect(page.locator('#camera-sheet')).toContainText('Không tải lên, không ghi lại');
+  await expect(page.locator('#camera-sheet')).toContainText('Nothing is uploaded or recorded');
   await page.locator('#camera-sheet .sheet-start').click();
   await expect(page.locator('#camera-panel')).toBeVisible();
   await expect(page.locator('#camera-panel')).toHaveClass(/is-mirrored/);
-  await expect(page.locator('#camera-status')).toHaveText('Shiori đang bắt chước bạn', { timeout: 60_000 });
+  await expect(page.locator('#camera-status')).toHaveText('Shiori is copying you', { timeout: 60_000 });
 
   // Watch until each state of the clip has reached her, in mirror mode (the default):
   // their own-left turn and wink are her right (−yaw, right eye).

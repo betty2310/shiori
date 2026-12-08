@@ -33,9 +33,9 @@ pnpm build && node scripts/measure-load.mjs  # load timings: network, cache, des
 ## Control panel and the `window.shiori` API
 
 The site shows that code controls Shiori. On desktop a panel on the right has two tabs:
-**Điều khiển** (the action cards and the expressions) and **Camera**. On a phone the panel is a
-bottom sheet with three tabs: **Hành động**, **Biểu cảm** and **Camera**. Each button calls the
-public API, and the dark **Lệnh vừa chạy** strip shows the last calls. Visitors can run the same
+**Controls** (the action cards and the expressions) and **Camera**. On a phone the panel is a
+bottom sheet with three tabs: **Actions**, **Expressions** and **Camera**. Each button calls the
+public API, and the dark **Recent commands** strip shows the last calls. Visitors can run the same
 calls from the browser console:
 
 ```js
@@ -59,7 +59,7 @@ about 8 MB compressed, downloaded only on the first start.
   metrics to Google every 60 s; the `Content-Security-Policy` meta tag in `index.html`
   (`connect-src 'self'`) blocks them. A camera test checks both.
 - **Mirror** is on by default: Shiori moves like the visitor's reflection. MediaPipe gets the frame
-  unmirrored; only the self-view is flipped. **Căn giữa** takes the current head pose as straight
+  unmirrored; only the self-view is flipped. **Recenter** takes the current head pose as straight
   ahead and the current face as the face at rest.
 - Tracking is a layer with a 0..1 weight: breathing, sway and actions keep the body. Without a face
   (or with the camera off, denied or missing) she goes back to idle in 0.5 s.

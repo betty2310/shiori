@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -21,12 +21,12 @@
         <svg class="loader-crane" viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
           <path d="M21 4L13.2 10.6L9.4 5.5L8.2 11.4L2.5 14.2L9.2 15.2L11.8 20L14.2 14.3L21 4Z" />
         </svg>
-        <p class="loader-title" role="status">Đang tải Shiori…</p>
-        <div class="loader-bar is-indeterminate" role="progressbar" aria-label="Tải mô hình 3D" aria-valuemin="0" aria-valuemax="100">
+        <p class="loader-title" role="status">Loading Shiori…</p>
+        <div class="loader-bar is-indeterminate" role="progressbar" aria-label="Loading the 3D model" aria-valuemin="0" aria-valuemax="100">
           <span></span>
         </div>
         <p class="loader-detail">&nbsp;</p>
-        <button type="button" class="loader-retry" hidden>Thử lại</button>
+        <button type="button" class="loader-retry" hidden>Retry</button>
       </div>
     </div>
 
@@ -46,11 +46,11 @@
       </h1>
     </header>
 
-    <p id="hint">Kéo để xoay · Bấm vào Shiori</p>
-    <div id="view-switch" role="group" aria-label="Góc nhìn">
-      <button type="button" data-view="front" class="is-active">Toàn thân</button>
-      <button type="button" data-view="bust">Nửa người</button>
-      <button type="button" data-view="face">Khuôn mặt</button>
+    <p id="hint">Drag to rotate · Click Shiori</p>
+    <div id="view-switch" role="group" aria-label="View">
+      <button type="button" data-view="front" class="is-active">Full</button>
+      <button type="button" data-view="bust">Bust</button>
+      <button type="button" data-view="face">Face</button>
     </div>
 
     <div id="bubble" hidden></div>
@@ -61,14 +61,14 @@
     </div>
 
     <!-- Every control in one panel. Each button calls the public API (window.shiori, src/main.ts), and the log shows the call. -->
-    <aside id="panel" aria-label="Điều khiển Shiori" data-tab="actions">
-      <div class="tabs" role="tablist" aria-label="Chế độ">
+    <aside id="panel" aria-label="Shiori controls" data-tab="actions">
+      <div class="tabs" role="tablist" aria-label="Mode">
         <button type="button" role="tab" data-tab="control" aria-selected="true" aria-controls="panel-body">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3.5 6h13M3.5 14h13"/><circle cx="8" cy="6" r="1.9" fill="currentColor"/><circle cx="13" cy="14" r="1.9" fill="currentColor"/></svg>
-          Điều khiển
+          Controls
         </button>
-        <button type="button" role="tab" data-tab="actions" aria-selected="true" aria-controls="panel-body">Hành động</button>
-        <button type="button" role="tab" data-tab="expressions" aria-selected="false" aria-controls="panel-body">Biểu cảm</button>
+        <button type="button" role="tab" data-tab="actions" aria-selected="true" aria-controls="panel-body">Actions</button>
+        <button type="button" role="tab" data-tab="expressions" aria-selected="false" aria-controls="panel-body">Expressions</button>
         <button type="button" role="tab" data-tab="camera" id="camera-toggle" aria-selected="false" aria-controls="panel-body" data-live="false">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.5a1.5 1.5 0 0 1 1.5-1.5h7.5a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H4a1.5 1.5 0 0 1-1.5-1.5v-7Z"/><path d="m13 8.5 4.5-2.5v8L13 11.5"/></svg>
           Camera<span class="live-dot" aria-hidden="true"></span>
@@ -77,43 +77,43 @@
 
       <div id="panel-body" role="tabpanel">
         <section class="sec-actions" aria-labelledby="actions-title">
-          <h2 class="sec-title"><span id="actions-title">Hành động</span><code>shiori.play(…)</code></h2>
-          <nav id="actions" aria-label="Hành động"></nav>
+          <h2 class="sec-title"><span id="actions-title">Actions</span><code>shiori.play(…)</code></h2>
+          <nav id="actions" aria-label="Actions"></nav>
         </section>
 
         <section class="sec-exprs" aria-labelledby="exprs-title">
-          <h2 class="sec-title"><span id="exprs-title">Biểu cảm</span><code>shiori.setExpression(…)</code></h2>
+          <h2 class="sec-title"><span id="exprs-title">Expressions</span><code>shiori.setExpression(…)</code></h2>
           <div id="expr-switch" role="group" aria-labelledby="exprs-title"></div>
         </section>
 
         <!-- Camera mode: asks first, then the visitor's face moves Shiori. -->
         <section class="sec-camera" aria-label="Camera">
           <div id="camera-sheet">
-            <p class="sheet-title">Shiori bắt chước khuôn mặt bạn</p>
-            <p class="sheet-text">Camera trước điều khiển đầu, mắt và miệng của Shiori, như một VTuber. Hành động vẫn chạy trên thân.</p>
-            <p class="sheet-text sheet-privacy">Hình ảnh chỉ xử lý trên máy này. Không tải lên, không ghi lại.</p>
-            <button type="button" class="sheet-start">Bật camera</button>
+            <p class="sheet-title">Shiori copies your face</p>
+            <p class="sheet-text">Your front camera moves Shiori’s head, eyes and mouth, like a VTuber. Actions still play on her body.</p>
+            <p class="sheet-text sheet-privacy">Video stays on this device. Nothing is uploaded or recorded.</p>
+            <button type="button" class="sheet-start">Turn on camera</button>
           </div>
 
           <div id="camera-panel" hidden>
             <div id="self-view-slot"></div>
             <p id="camera-status" role="status"></p>
             <button type="button" class="mirror-switch" data-camera="mirror" role="switch" aria-checked="true">
-              <span class="switch-name">Gương</span>
+              <span class="switch-name">Mirror</span>
               <span class="switch-text"></span>
               <span class="switch-knob" aria-hidden="true"></span>
             </button>
             <div class="camera-actions">
-              <button type="button" data-camera="recenter" title="Lấy hướng đầu và khuôn mặt thả lỏng hiện tại làm chuẩn">Căn giữa</button>
-              <button type="button" data-camera="stop">Tắt camera</button>
+              <button type="button" data-camera="recenter" title="Use your current head pose and relaxed face as neutral">Recenter</button>
+              <button type="button" data-camera="stop">Stop camera</button>
             </div>
           </div>
         </section>
       </div>
 
-      <div id="command-log" aria-label="Lệnh vừa chạy">
-        <p class="log-head"><span>Lệnh vừa chạy</span><code>window.shiori</code></p>
-        <ol aria-live="polite"><li class="log-empty">Bấm một nút để xem lệnh điều khiển Shiori</li></ol>
+      <div id="command-log" aria-label="Recent commands">
+        <p class="log-head"><span>Recent commands</span><code>window.shiori</code></p>
+        <ol aria-live="polite"><li class="log-empty">Click a button to see the code that controls Shiori</li></ol>
       </div>
     </aside>
 

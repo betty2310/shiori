@@ -180,8 +180,8 @@ document.querySelectorAll<HTMLButtonElement>('#view-switch button').forEach((btn
   btn.addEventListener('click', () => api.setView(btn.dataset.view!));
 });
 
-// Tabs. Desktop shows "Điều khiển" (actions and expressions together) and "Camera";
-// a phone shows "Hành động", "Biểu cảm" and "Camera". style.css hides the tabs that do not apply.
+// Tabs. Desktop shows "Controls" (actions and expressions together) and "Camera";
+// a phone shows "Actions", "Expressions" and "Camera". style.css hides the tabs that do not apply.
 type Tab = 'actions' | 'expressions' | 'camera';
 const panel = document.querySelector<HTMLElement>('#panel')!;
 const tabs = panel.querySelectorAll<HTMLButtonElement>('[role="tab"]');
@@ -281,19 +281,19 @@ const selfViewSlot = document.querySelector<HTMLElement>('#self-view-slot')!;
 
 type CameraState = 'off' | 'opening' | 'loading' | 'searching' | 'calibrating' | 'tracking' | 'error';
 const CAMERA_TEXT: Record<Exclude<CameraState, 'off' | 'error'>, string> = {
-  opening: 'Đang mở camera…',
-  loading: 'Đang tải bộ nhận diện khuôn mặt…',
-  searching: 'Chưa thấy khuôn mặt. Nhìn vào camera nhé.',
-  calibrating: 'Giữ đầu thẳng, mặt thả lỏng một chút…',
-  tracking: 'Shiori đang bắt chước bạn',
+  opening: 'Opening the camera…',
+  loading: 'Loading the face tracker…',
+  searching: 'No face yet. Look at the camera.',
+  calibrating: 'Hold your head straight and relax your face…',
+  tracking: 'Shiori is copying you',
 };
 const PROBLEM_TEXT: Record<CameraProblem | 'tracker', string> = {
-  denied: 'Camera bị chặn. Shiori nhìn theo con trỏ. Bật lại trong cài đặt trang.',
-  missing: 'Không tìm thấy camera. Shiori nhìn theo con trỏ.',
-  busy: 'Camera đang được ứng dụng khác dùng. Đóng ứng dụng đó rồi thử lại.',
-  insecure: 'Camera chỉ chạy trên trang HTTPS.',
-  failed: 'Không bật được camera. Shiori nhìn theo con trỏ.',
-  tracker: 'Không tải được bộ nhận diện khuôn mặt. Kiểm tra mạng rồi thử lại.',
+  denied: 'Camera blocked. Shiori follows the pointer. Allow the camera in the site settings.',
+  missing: 'No camera found. Shiori follows the pointer.',
+  busy: 'Another app is using the camera. Close that app and try again.',
+  insecure: 'The camera works only on HTTPS pages.',
+  failed: 'The camera did not start. Shiori follows the pointer.',
+  tracker: 'The face tracker did not load. Check your network and try again.',
 };
 
 const rig = new FaceRig();
@@ -309,8 +309,8 @@ let missedFaces = 0;
 let cameraRun = 0;
 
 const MIRROR_TEXT = {
-  on: 'Bật: Shiori như hình bạn trong gương. Bạn quay đầu về phía trái màn hình, cô ấy cũng vậy.',
-  off: 'Tắt: Shiori làm đúng như bạn. Bạn quay sang trái của bạn, cô ấy quay sang trái của cô ấy.',
+  on: 'On: Shiori moves like your reflection. Turn your head to the left of the screen, and she does too.',
+  off: 'Off: Shiori copies you directly. Turn to your left, and she turns to her left.',
 };
 
 function setCameraState(state: CameraState, text = '') {
@@ -321,7 +321,7 @@ function setCameraState(state: CameraState, text = '') {
   cameraPanel.dataset.state = state;
   selfView.hidden = !live;
   cameraToggle.dataset.live = String(live);
-  stopButton.textContent = state === 'error' ? 'Đóng' : 'Tắt camera';
+  stopButton.textContent = state === 'error' ? 'Close' : 'Stop camera';
   if (state !== 'off') cameraStatus.textContent = state === 'error' ? text : CAMERA_TEXT[state];
 }
 

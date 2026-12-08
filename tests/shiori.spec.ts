@@ -77,7 +77,7 @@ test('loading screen: real download progress, then a prepare step, then it hides
   });
   await page.goto('/?test=1&paused=1');
   await expect(page.locator('#loader')).toBeVisible();
-  await expect(page.locator('#loader .loader-title')).toHaveText('Đang tải Shiori…');
+  await expect(page.locator('#loader .loader-title')).toHaveText('Loading Shiori…');
   await page.waitForFunction(() => window.__shiori?.ready, null, { timeout: 45_000 });
   await expect(page.locator('#loader')).toBeHidden();
   await expect(page.locator('body')).not.toHaveClass(/is-loading/);
@@ -96,8 +96,8 @@ test('loading screen: a failed download shows an error; retry loads her', async 
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto('/?test=1&paused=1');
-  await expect(page.locator('#loader .loader-title')).toHaveText('Không tải được Shiori');
-  await expect(page.locator('#loader .loader-detail')).toContainText('Kiểm tra kết nối mạng');
+  await expect(page.locator('#loader .loader-title')).toHaveText('Could not load Shiori');
+  await expect(page.locator('#loader .loader-detail')).toContainText('Check your network connection');
   const retry = page.locator('#loader .loader-retry');
   await expect(retry).toBeVisible();
   await expect(retry).toBeFocused();
@@ -361,8 +361,8 @@ test('face: the happy face does not fold a blink on top of its closed eyes', asy
 });
 
 for (const [problem, setup, text] of [
-  ['denied', () => (navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))), 'Camera bị chặn'],
-  ['missing', () => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }), 'Không tìm thấy camera'],
+  ['denied', () => (navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))), 'Camera blocked'],
+  ['missing', () => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }), 'No camera found'],
 ] as const) {
   test(`camera mode, camera ${problem}: she says why and keeps following the pointer`, async ({ page }) => {
     await page.addInitScript(setup);
@@ -425,7 +425,7 @@ test('public API: window.shiori runs actions, expressions, views and camera sett
   await open(page);
   const log = page.locator('#command-log li');
   await expect(log).toHaveCount(1);
-  await expect(log).toHaveText('Bấm một nút để xem lệnh điều khiển Shiori');
+  await expect(log).toHaveText('Click a button to see the code that controls Shiori');
 
   // A button goes through the same API as code does.
   await page.locator('button[data-action="bow"]').click();
@@ -444,7 +444,7 @@ test('public API: window.shiori runs actions, expressions, views and camera sett
   await expect(page.locator('#expr-switch [data-expr="smug"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#view-switch [data-view="face"]')).toHaveClass(/is-active/);
   await expect(page.locator('[data-camera="mirror"]')).toHaveAttribute('aria-checked', 'false');
-  await expect(page.locator('[data-camera="mirror"]')).toContainText('Tắt: Shiori làm đúng như bạn');
+  await expect(page.locator('[data-camera="mirror"]')).toContainText('Off: Shiori copies you directly');
 });
 
 test('draw calls stay under 400', async ({ page }) => {
