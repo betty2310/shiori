@@ -28,11 +28,28 @@ pnpm build && node scripts/measure-load.mjs  # load timings: network, cache, des
 | `src/camera.ts` | Camera mode: front camera permission, stream, error kinds |
 | `src/tracking.ts` | Camera mode: MediaPipe Face Landmarker, loaded only when the camera turns on |
 | `src/face-rig.ts` | Camera mode: blendshapes and head matrix → her head angles, blinks, mouth |
-| `src/main.ts` | Scene, camera, UI, test hooks |
+| `src/main.ts` | Scene, camera, control panel, the `window.shiori` API, test hooks |
+
+## Control panel and the `window.shiori` API
+
+The site shows that code controls Shiori. On desktop a panel on the right has two tabs:
+**Điều khiển** (the action cards and the expressions) and **Camera**. On a phone the panel is a
+bottom sheet with three tabs: **Hành động**, **Biểu cảm** and **Camera**. Each button calls the
+public API, and the dark **Lệnh vừa chạy** strip shows the last calls. Visitors can run the same
+calls from the browser console:
+
+```js
+shiori.play('bow')              // an action from src/actions.ts; false for an unknown name
+shiori.setExpression('happy')   // calm, happy, smug, shy, surprised, sleepy
+shiori.setView('face')          // front, bust, face
+shiori.lookAt(-1, 0.3)          // x and y in -1..1, +x = viewer right
+shiori.camera.start()           // from a tap: the browser asks for camera permission
+shiori.camera.mirror = false    // also recenter(), stop(), and the read-only state
+```
 
 ## Camera mode
 
-The **Camera** button lets a visitor's front camera move Shiori's head, blinks and mouth, like a
+The **Camera** tab lets a visitor's front camera move Shiori's head, blinks and mouth, like a
 VTuber. It asks first, then [MediaPipe Face Landmarker](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker)
 (`@mediapipe/tasks-vision`, Apache-2.0) runs in the page. Its runtime and model
 (`public/mediapipe/face_landmarker.task`, float16, SHA-256 `64184e22…bc9ff`) are served by the site,
@@ -53,7 +70,8 @@ microphone lip sync, recording.
 
 ## Add an action
 
-Add one entry to `actions` in `src/actions.ts`. It gets a button automatically.
+Add one entry to `actions` in `src/actions.ts`. It gets an action card automatically, with its
+length, and `shiori.play('<name>')` plays it.
 
 ## Test mode
 

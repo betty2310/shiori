@@ -148,9 +148,8 @@ export const actions: Record<string, Action> = {
   },
 
   poke: {
-    // Click reaction: a small startle, then a shy smile.
+    // A small startle, then a shy smile. Also plays when a visitor clicks on her.
     label: 'Poke',
-    hidden: true,
     keys: [
       { t: 0, pose: {} },
       { t: 0.12, pose: { rootPos: [0, 0.035, 0], spine: [-0.06, 0, 0], head: [-0.1, 0, -0.06], upperArmR: [0.05, 0, -0.4], forearmR: [-0.5, 0, 0] }, face: 'surprised', say: 'Ơ?!' },

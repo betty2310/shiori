@@ -327,7 +327,7 @@ for (const [problem, setup, text] of [
     await expect(page.locator('#camera-sheet')).toBeHidden();
     await expect(page.locator('#camera-status')).toContainText(text);
     await expect(page.locator('#camera-video')).toBeHidden();
-    await expect(page.locator('#camera-toggle')).toHaveAttribute('aria-pressed', 'false');
+    await expect(page.locator('#camera-toggle')).toHaveAttribute('data-live', 'false');
     const look = await page.evaluate(() => (window.__shiori.lookAt(1, 0), window.__shiori.advance(1.5), window.__shiori.tracking));
     expect(look.weight).toBe(0);
     expect(await page.evaluate(() => window.__shiori.headYaw)).toBeGreaterThan(0.2);
@@ -340,16 +340,19 @@ for (const [problem, setup, text] of [
 
 test('click reaction: a click on her starts the reaction; a click on the background does not', async ({ page }) => {
   await open(page);
-  const { width, height } = page.viewportSize()!;
-  await page.mouse.click(12, height * 0.4);
+  // The stage is the space the control panel leaves; she stands in its middle.
+  const stage = (await page.locator('canvas#stage').boundingBox())!;
+  const x = stage.x + stage.width / 2;
+  const y = stage.y + stage.height * 0.45;
+  await page.mouse.click(stage.x + 12, stage.y + stage.height * 0.4);
   expect(await page.evaluate(() => window.__shiori.currentAction)).toBe('idle');
-  await page.mouse.click(width / 2, height * 0.45);
+  await page.mouse.click(x, y);
   expect(await page.evaluate(() => window.__shiori.currentAction)).toBe('poke');
   // A drag is an orbit, not a click.
   await page.evaluate(() => window.__shiori.advance(3));
-  await page.mouse.move(width / 2, height * 0.45);
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(width / 2 + 60, height * 0.45, { steps: 4 });
+  await page.mouse.move(x + 60, y, { steps: 4 });
   await page.mouse.up();
   expect(await page.evaluate(() => window.__shiori.currentAction)).toBe('idle');
 });
@@ -371,6 +374,32 @@ test('layout: every button is on screen and she is fully in view', async ({ page
   expect(bounds.right).toBeLessThan(0.99);
   expect(bounds.top).toBeGreaterThan(0.01);
   expect(bounds.bottom).toBeLessThan(0.99);
+});
+
+test('public API: window.shiori runs actions, expressions, views and camera settings; the log shows each call', async ({ page }) => {
+  await open(page);
+  const log = page.locator('#command-log li');
+  await expect(log).toHaveCount(1);
+  await expect(log).toHaveText('Bấm một nút để xem lệnh điều khiển Shiori');
+
+  // A button goes through the same API as code does.
+  await page.locator('button[data-action="bow"]').click();
+  await expect(page.locator('button[data-action="bow"]')).toHaveClass(/is-playing/);
+  expect(
+    await page.evaluate(() => {
+      const api = (window as unknown as { shiori: { play(n: string): boolean; setExpression(n: string): boolean; setView(n: string): boolean; camera: { mirror: boolean } } }).shiori;
+      const result = [api.play('no-such-action'), api.setExpression('smug'), api.setView('face')];
+      api.camera.mirror = false;
+      return result;
+    }),
+  ).toEqual([false, true, true]);
+  // The log keeps the last three calls, newest last; the failed call is not in it.
+  await expect(log).toHaveText(["shiori.setExpression('smug')", "shiori.setView('face')", 'shiori.camera.mirror = false']);
+  expect(await page.evaluate(() => [window.__shiori.face.expression, window.__shiori.tracking.mirror])).toEqual(['smug', false]);
+  await expect(page.locator('#expr-switch [data-expr="smug"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#view-switch [data-view="face"]')).toHaveClass(/is-active/);
+  await expect(page.locator('[data-camera="mirror"]')).toHaveAttribute('aria-checked', 'false');
+  await expect(page.locator('[data-camera="mirror"]')).toContainText('Tắt: Shiori làm đúng như bạn');
 });
 
 test('draw calls stay under 400', async ({ page }) => {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Animator } from './animator';
 import { actions } from './actions';
-import { loadShiori } from './model';
+import { expressions, loadShiori } from './model';
 import { finishLoading, model, modelUrl } from './loading';
 import { closeCamera, cameraProblem, openCamera, type CameraProblem } from './camera';
 import { FaceRig, type TrackedFace } from './face-rig';
@@ -90,6 +90,7 @@ controls.maxPolarAngle = Math.PI * 0.55;
 function syncViewButtons() {
   document.querySelectorAll<HTMLButtonElement>('#view-switch button').forEach((btn) => {
     btn.classList.toggle('is-active', btn.dataset.view === currentViewName);
+    btn.setAttribute('aria-pressed', String(btn.dataset.view === currentViewName));
   });
 }
 
@@ -107,37 +108,36 @@ function frameView() {
   syncViewButtons();
 }
 
+// The canvas fills the stage: the space the control panel leaves (style.css).
 function resize() {
-  const w = innerWidth;
-  const h = innerHeight;
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   frameView();
 }
-addEventListener('resize', resize);
+new ResizeObserver(resize).observe(canvas);
 resize();
 
-// ───────────── UI: crisp SVG action icons, dock, HUD, and speech bubble ─────────────
+// ───────────── UI: the control panel, its tabs and the speech bubble ─────────────
+const icon = (paths: string) =>
+  `<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 const ACTION_ICONS: Record<string, string> = {
-  wave: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 11.5V6.5a1.2 1.2 0 1 1 2.4 0v3.5m0-3.5V4.8a1.2 1.2 0 1 1 2.4 0v5.2m0-4.5a1.2 1.2 0 1 1 2.4 0v4.8m0-3.2a1.2 1.2 0 1 1 2.4 0v4.4c0 3.2-2.2 5.2-5 5.2-2.5 0-4.4-1.5-5.3-3.9l-1-2.5a1.2 1.2 0 0 1 2.1-1.1l1.2 1.8"/></svg>',
-  bow: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="5.5" r="2.5"/><path d="M4.5 15.5c1-3.4 3.1-5 5.5-5s4.5 1.6 5.5 5"/><path d="M7.5 15.5h5"/></svg>',
-  peek: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 10s2.8-4.5 7.5-4.5S17.5 10 17.5 10s-2.8 4.5-7.5 4.5S2.5 10 2.5 10Z"/><circle cx="10" cy="10" r="2.2"/></svg>',
-  read: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.2A2.2 2.2 0 0 1 5.2 3H10v13.5H5.2A2.2 2.2 0 0 0 3 18.5V5.2Z"/><path d="M17 5.2A2.2 2.2 0 0 0 14.8 3H10v13.5h4.8a2.2 2.2 0 0 1 2.2 2V5.2Z"/></svg>',
-  twirl: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 7.5A6 6 0 1 0 16 11"/><path d="M13.5 7.5h2.5V5"/></svg>',
-  jump: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3l1.8 4.4L16.5 9l-4.7 1.6L10 15l-1.8-4.4L3.5 9l4.7-1.6L10 3Z"/></svg>',
-  think: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.6 7.5a2.6 2.6 0 0 1 4.9 1.2c0 1.6-2.5 2-2.5 3.6"/><circle cx="10" cy="15.3" r="0.8" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="7.5"/></svg>',
+  wave: icon('<path d="M5.5 11.5V6.5a1.2 1.2 0 1 1 2.4 0v3.5m0-3.5V4.8a1.2 1.2 0 1 1 2.4 0v5.2m0-4.5a1.2 1.2 0 1 1 2.4 0v4.8m0-3.2a1.2 1.2 0 1 1 2.4 0v4.4c0 3.2-2.2 5.2-5 5.2-2.5 0-4.4-1.5-5.3-3.9l-1-2.5a1.2 1.2 0 0 1 2.1-1.1l1.2 1.8"/>'),
+  bow: icon('<circle cx="10" cy="5.5" r="2.5"/><path d="M4.5 15.5c1-3.4 3.1-5 5.5-5s4.5 1.6 5.5 5"/><path d="M7.5 15.5h5"/>'),
+  peek: icon('<path d="M2.5 10s2.8-4.5 7.5-4.5S17.5 10 17.5 10s-2.8 4.5-7.5 4.5S2.5 10 2.5 10Z"/><circle cx="10" cy="10" r="2.2"/>'),
+  read: icon('<path d="M3 5.2A2.2 2.2 0 0 1 5.2 3H10v13.5H5.2A2.2 2.2 0 0 0 3 18.5V5.2Z"/><path d="M17 5.2A2.2 2.2 0 0 0 14.8 3H10v13.5h4.8a2.2 2.2 0 0 1 2.2 2V5.2Z"/>'),
+  twirl: icon('<path d="M15.5 7.5A6 6 0 1 0 16 11"/><path d="M13.5 7.5h2.5V5"/>'),
+  jump: icon('<path d="M10 3l1.8 4.4L16.5 9l-4.7 1.6L10 15l-1.8-4.4L3.5 9l4.7-1.6L10 3Z"/>'),
+  think: icon('<path d="M7.6 7.5a2.6 2.6 0 0 1 4.9 1.2c0 1.6-2.5 2-2.5 3.6"/><circle cx="10" cy="15.3" r="0.8" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="7.5"/>'),
+  poke: icon('<path d="M10 3.5v8"/><circle cx="10" cy="15.5" r="0.9" fill="currentColor" stroke="none"/><path d="M4 5l1.8 1.8M16 5l-1.8 1.8"/>'),
 };
-
-const ACTION_LABELS: Record<string, string> = {
-  wave: 'Wave',
-  bow: 'Bow',
-  peek: 'Peek',
-  read: 'Read',
-  twirl: 'Twirl',
-  jump: 'Hop',
-  think: 'Think',
-};
+const EXPRESSION_LABELS: Record<string, string> = { surprised: 'Wow' };
+const capitalize = (word: string) => word[0].toUpperCase() + word.slice(1);
+/** An action's length in seconds: the time of its last key. */
+const actionLength = (name: string) => actions[name].keys.at(-1)!.t;
 
 const animator = new Animator(shiori, random, !params.has('still'));
 const bubble = document.querySelector<HTMLDivElement>('#bubble')!;
@@ -146,82 +146,98 @@ animator.onSay = (text) => {
   if (text !== null) bubble.textContent = text;
 };
 
-const nav = document.querySelector<HTMLElement>('#actions')!;
+// Action cards, one per action in actions.ts: name, the code name, and the length.
+const actionList = document.querySelector<HTMLElement>('#actions')!;
 const actionButtons = new Map<string, HTMLButtonElement>();
 for (const [name, action] of Object.entries(actions)) {
   if (action.hidden) continue;
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.action = name;
-  const icon = ACTION_ICONS[name];
-  const cleanLabel = ACTION_LABELS[name] ?? action.label.replace(/^\S+\s+/, '');
-  if (icon) {
-    const iconSpan = document.createElement('span');
-    iconSpan.className = 'act-icon';
-    iconSpan.setAttribute('aria-hidden', 'true');
-    iconSpan.innerHTML = icon;
-    const textSpan = document.createElement('span');
-    textSpan.textContent = cleanLabel;
-    button.append(iconSpan, textSpan);
-  } else {
-    button.textContent = cleanLabel;
-  }
-  button.addEventListener('click', () => {
-    animator.play(name);
-    syncHudState();
-  });
-  nav.append(button);
+  button.title = `shiori.play('${name}')`;
+  button.innerHTML = `${ACTION_ICONS[name] ?? ''}<span class="act-name"></span><span class="act-code"></span><span class="act-progress"></span>`;
+  // The label without its emoji: '✨ Happy hop' → 'Happy hop'.
+  button.querySelector('.act-name')!.textContent = actions[name].label.replace(/^\S+\s+/, '');
+  button.querySelector('.act-code')!.textContent = `${name} · ${actionLength(name).toFixed(1)} s`;
+  button.querySelector<HTMLElement>('.act-progress')!.style.animationDuration = `${actionLength(name)}s`;
+  button.addEventListener('click', () => api.play(name));
+  actionList.append(button);
   actionButtons.set(name, button);
 }
 
-// Wire top-right view switcher & expression switcher
+const exprList = document.querySelector<HTMLElement>('#expr-switch')!;
+for (const name of Object.keys(expressions)) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.expr = name;
+  button.title = `shiori.setExpression('${name}')`;
+  button.textContent = EXPRESSION_LABELS[name] ?? capitalize(name);
+  button.addEventListener('click', () => api.setExpression(name));
+  exprList.append(button);
+}
+
 document.querySelectorAll<HTMLButtonElement>('#view-switch button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const v = btn.dataset.view;
-    if (v && views[v]) {
-      currentViewName = v;
-      view = views[v];
-      frameView();
-    }
-  });
+  btn.addEventListener('click', () => api.setView(btn.dataset.view!));
 });
 
-document.querySelectorAll<HTMLButtonElement>('#expr-switch button').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    const expr = btn.dataset.expr;
-    if (expr) {
-      animator.setExpression(expr);
-      syncHudState();
-    }
+// Tabs. Desktop shows "Điều khiển" (actions and expressions together) and "Camera";
+// a phone shows "Hành động", "Biểu cảm" and "Camera". style.css hides the tabs that do not apply.
+type Tab = 'actions' | 'expressions' | 'camera';
+const panel = document.querySelector<HTMLElement>('#panel')!;
+const tabs = panel.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+const desktop = matchMedia('(min-width: 761px)');
+
+function selectTab(tab: Tab) {
+  panel.dataset.tab = tab;
+  for (const button of tabs) {
+    const selected = button.dataset.tab === tab || (button.dataset.tab === 'control' && tab !== 'camera');
+    button.setAttribute('aria-selected', String(selected));
+  }
+  placeSelfView();
+}
+for (const button of tabs) {
+  button.addEventListener('click', () => {
+    const tab = button.dataset.tab === 'control' ? 'actions' : (button.dataset.tab as Tab);
+    selectTab(tab);
+    if (tab === 'camera' && !cameraSheet.hidden) cameraSheet.querySelector<HTMLButtonElement>('.sheet-start')!.focus();
   });
-});
+}
 
 let lastHudAction = '';
 let lastHudExpr = '';
 function syncHudState() {
   if (animator.current !== lastHudAction) {
     lastHudAction = animator.current;
-    for (const [name, btn] of actionButtons) {
-      btn.classList.toggle('is-playing', name === lastHudAction);
-    }
+    for (const [name, btn] of actionButtons) btn.classList.toggle('is-playing', name === lastHudAction);
   }
   if (animator.expressionName !== lastHudExpr) {
     lastHudExpr = animator.expressionName;
-    document.querySelectorAll<HTMLButtonElement>('#expr-switch button').forEach((btn) => {
+    exprList.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
       btn.classList.toggle('is-active', btn.dataset.expr === lastHudExpr);
+      btn.setAttribute('aria-pressed', String(btn.dataset.expr === lastHudExpr));
     });
   }
+}
+
+/** Restarts the progress bar of an action card, also when the same action plays again. */
+function restartProgress(name: string) {
+  const bar = actionButtons.get(name)?.querySelector<HTMLElement>('.act-progress');
+  if (!bar) return;
+  bar.style.animationName = 'none';
+  void bar.offsetWidth;
+  bar.style.animationName = '';
 }
 
 const headWorld = new THREE.Vector3();
 function placeBubble() {
   if (bubble.hidden) return;
+  const stage = canvas.getBoundingClientRect();
   shiori.bones.head.getWorldPosition(headWorld);
   headWorld.y += 0.34;
   headWorld.project(camera);
   const halfW = bubble.offsetWidth / 2 + 8;
-  const x = THREE.MathUtils.clamp(((headWorld.x + 1) / 2) * innerWidth, halfW, Math.max(halfW, innerWidth - halfW));
-  const y = Math.max(((1 - headWorld.y) / 2) * innerHeight, bubble.offsetHeight + 70);
+  const x = THREE.MathUtils.clamp(stage.left + ((headWorld.x + 1) / 2) * stage.width, stage.left + halfW, Math.max(stage.left + halfW, stage.right - halfW));
+  const y = Math.max(stage.top + ((1 - headWorld.y) / 2) * stage.height, bubble.offsetHeight + 70);
   bubble.style.left = `${x}px`;
   bubble.style.top = `${y}px`;
 }
@@ -232,7 +248,8 @@ const pointer = new THREE.Vector2();
 let downAt: { x: number; y: number } | null = null;
 
 function toNdc(e: PointerEvent) {
-  pointer.set((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2);
+  const stage = canvas.getBoundingClientRect();
+  pointer.set(((e.clientX - stage.left) / stage.width) * 2 - 1, 1 - ((e.clientY - stage.top) / stage.height) * 2);
 }
 
 addEventListener('pointermove', (e) => {
@@ -248,7 +265,7 @@ canvas.addEventListener('pointerup', (e) => {
   if (!wasClick) return;
   toNdc(e);
   raycaster.setFromCamera(pointer, camera);
-  if (raycaster.intersectObjects(shiori.pickables, false).length > 0) animator.play('poke');
+  if (raycaster.intersectObjects(shiori.pickables, false).length > 0) api.play('poke');
 });
 
 // ───────────── Camera mode: the visitor's face moves her head, eyes and mouth ─────────────
@@ -258,6 +275,9 @@ const cameraPanel = document.querySelector<HTMLElement>('#camera-panel')!;
 const cameraVideo = document.querySelector<HTMLVideoElement>('#camera-video')!;
 const cameraStatus = document.querySelector<HTMLElement>('#camera-status')!;
 const mirrorButton = cameraPanel.querySelector<HTMLButtonElement>('[data-camera="mirror"]')!;
+const stopButton = cameraPanel.querySelector<HTMLButtonElement>('[data-camera="stop"]')!;
+const selfView = document.querySelector<HTMLElement>('#self-view')!;
+const selfViewSlot = document.querySelector<HTMLElement>('#self-view-slot')!;
 
 type CameraState = 'off' | 'opening' | 'loading' | 'searching' | 'calibrating' | 'tracking' | 'error';
 const CAMERA_TEXT: Record<Exclude<CameraState, 'off' | 'error'>, string> = {
@@ -285,18 +305,39 @@ let missedFaces = 0;
 // Each start gets a number, so a Stop during the slow start wins over the start.
 let cameraRun = 0;
 
+const MIRROR_TEXT = {
+  on: 'Bật: Shiori như hình bạn trong gương. Bạn quay đầu về phía trái màn hình, cô ấy cũng vậy.',
+  off: 'Tắt: Shiori làm đúng như bạn. Bạn quay sang trái của bạn, cô ấy quay sang trái của cô ấy.',
+};
+
 function setCameraState(state: CameraState, text = '') {
   cameraState = state;
+  const live = state !== 'off' && state !== 'error';
+  cameraSheet.hidden = state !== 'off';
   cameraPanel.hidden = state === 'off';
   cameraPanel.dataset.state = state;
-  cameraToggle.setAttribute('aria-pressed', String(state !== 'off' && state !== 'error'));
+  selfView.hidden = !live;
+  cameraToggle.dataset.live = String(live);
+  stopButton.textContent = state === 'error' ? 'Đóng' : 'Tắt camera';
   if (state !== 'off') cameraStatus.textContent = state === 'error' ? text : CAMERA_TEXT[state];
 }
+
+/** The self-view sits in the Camera tab on desktop; otherwise it is a small picture over the stage. */
+function placeSelfView() {
+  const parent = desktop.matches && panel.dataset.tab === 'camera' ? selfViewSlot : document.body;
+  if (selfView.parentElement === parent) return;
+  parent.append(selfView);
+  // A move can pause the video in some browsers.
+  if (cameraVideo.srcObject) cameraVideo.play().catch(() => {});
+}
+desktop.addEventListener('change', placeSelfView);
 
 function setMirror(on: boolean) {
   rig.mirror = on;
   cameraPanel.classList.toggle('is-mirrored', on);
-  mirrorButton.setAttribute('aria-pressed', String(on));
+  selfView.classList.toggle('is-mirrored', on);
+  mirrorButton.setAttribute('aria-checked', String(on));
+  mirrorButton.querySelector('.switch-text')!.textContent = on ? MIRROR_TEXT.on : MIRROR_TEXT.off;
 }
 setMirror(params.get('mirror') !== '0');
 
@@ -311,7 +352,6 @@ function stopCamera() {
 
 async function startCamera() {
   const run = ++cameraRun;
-  cameraSheet.hidden = true;
   setCameraState('opening');
   try {
     // First in the tap, before any other wait, so the browser shows its permission prompt.
@@ -355,30 +395,82 @@ function trackFace(now: number) {
   setCameraState(lastFace ? 'tracking' : raw ? 'calibrating' : 'searching');
 }
 
-cameraToggle.addEventListener('click', () => {
-  if (cameraState === 'off' || cameraState === 'error') {
-    cameraPanel.hidden = true;
-    cameraSheet.hidden = false;
-    cameraSheet.querySelector<HTMLButtonElement>('.sheet-start')!.focus();
-  } else {
-    stopCamera();
-  }
-});
-cameraSheet.querySelector('.sheet-start')!.addEventListener('click', startCamera);
-cameraSheet.querySelector('.sheet-cancel')!.addEventListener('click', () => {
-  cameraSheet.hidden = true;
-  cameraToggle.focus();
-});
-cameraSheet.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') cameraSheet.querySelector<HTMLButtonElement>('.sheet-cancel')!.click();
-});
-cameraPanel.querySelector('[data-camera="stop"]')!.addEventListener('click', stopCamera);
-cameraPanel.querySelector('[data-camera="recenter"]')!.addEventListener('click', () => rig.recenter());
-mirrorButton.addEventListener('click', () => {
-  setMirror(!rig.mirror);
-  // The neutral pose was measured in the other mirror mode.
-  rig.recenter();
-});
+cameraSheet.querySelector('.sheet-start')!.addEventListener('click', () => api.camera.start());
+stopButton.addEventListener('click', () => api.camera.stop());
+cameraPanel.querySelector('[data-camera="recenter"]')!.addEventListener('click', () => api.camera.recenter());
+mirrorButton.addEventListener('click', () => (api.camera.mirror = !rig.mirror));
+
+// ───────────── Public API: window.shiori ─────────────
+// Every button calls this API, and the panel's log shows each call. Visitors can run the same
+// calls from the browser console, for example shiori.play('bow') or shiori.camera.mirror = false.
+const logList = document.querySelector<HTMLOListElement>('#command-log ol')!;
+function logCall(line: string) {
+  logList.querySelector('.log-empty')?.remove();
+  const item = document.createElement('li');
+  item.textContent = line;
+  logList.append(item);
+  while (logList.children.length > 3) logList.firstElementChild!.remove();
+}
+
+const api = {
+  actions: Object.keys(actions),
+  expressions: Object.keys(expressions),
+  views: ['front', 'bust', 'face'],
+  play(name: string) {
+    if (!animator.play(name)) return false;
+    logCall(`shiori.play('${name}')`);
+    restartProgress(name);
+    syncHudState();
+    return true;
+  },
+  setExpression(name: string) {
+    if (!animator.setExpression(name)) return false;
+    logCall(`shiori.setExpression('${name}')`);
+    syncHudState();
+    return true;
+  },
+  setView(name: string) {
+    if (!views[name]) return false;
+    currentViewName = name;
+    view = views[name];
+    frameView();
+    logCall(`shiori.setView('${name}')`);
+    return true;
+  },
+  /** Where she looks: x and y in -1..1, +x = viewer right, +y = up. */
+  lookAt(x: number, y: number) {
+    animator.setLook(x, y);
+    logCall(`shiori.lookAt(${x}, ${y})`);
+  },
+  camera: {
+    /** Call it from a tap: the browser asks for camera permission. */
+    start() {
+      logCall('shiori.camera.start()');
+      return startCamera();
+    },
+    stop() {
+      logCall('shiori.camera.stop()');
+      stopCamera();
+    },
+    recenter() {
+      logCall('shiori.camera.recenter()');
+      rig.recenter();
+    },
+    get mirror() {
+      return rig.mirror;
+    },
+    set mirror(on: boolean) {
+      setMirror(on);
+      // The neutral pose was measured in the other mirror mode.
+      rig.recenter();
+      logCall(`shiori.camera.mirror = ${on}`);
+    },
+    get state() {
+      return cameraState;
+    },
+  },
+};
+Object.assign(window, { shiori: api });
 
 // ───────────── Loop ─────────────
 // Compile the shaders before the first frame: with KHR_parallel_shader_compile the browser

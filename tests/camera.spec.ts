@@ -104,6 +104,18 @@ test('camera mode: the webcam face turns her head, winks one eye, opens her mout
     await page.waitForTimeout(100);
   }
   expect(seen).toEqual({ turn: true, wink: true, mouth: true });
+  await expect(page.locator('#panel #self-view')).toBeVisible();
+
+  // Back on the controls the camera keeps running: the self-view moves over the stage, and an
+  // action plays on the body while the camera keeps the head.
+  await page.locator('#panel [data-tab="control"]').click();
+  await expect(page.locator('body > #self-view')).toBeVisible();
+  await expect(page.locator('#camera-toggle')).toHaveAttribute('data-live', 'true');
+  await page.locator('button[data-action="wave"]').click();
+  const during = await page.evaluate(() => ({ action: window.__shiori.currentAction, weight: window.__shiori.tracking.weight }));
+  expect(during.action).toBe('wave');
+  expect(during.weight).toBeGreaterThan(0.5);
+  await page.locator('#camera-toggle').click();
   expect(await page.evaluate(() => window.__shiori.tracking.delegate)).toBe('CPU');
 
   // Stop ends the camera stream and gives her back to the idle animation.

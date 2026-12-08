@@ -9,6 +9,7 @@
   --glass-border: rgba(34, 29, 36, 0.12);
   --shadow-soft: 0 10px 30px -12px rgba(48, 22, 28, 0.18), 0 2px 8px rgba(48, 22, 28, 0.06);
   --font-sans: 'Plus Jakarta Sans', 'Be Vietnam Pro', 'Noto Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --font-serif: 'Shippori Mincho', 'Noto Serif JP', 'Hiragino Mincho ProN', 'Yu Mincho', Georgia, serif;
 }
 
@@ -58,9 +59,10 @@ body {
 
 #stage {
   position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: var(--stage-top);
+  left: 0;
+  width: calc(100% - var(--stage-right));
+  height: calc(100% - var(--stage-top) - var(--stage-bottom));
   display: block;
   touch-action: none;
   cursor: grab;
@@ -153,21 +155,35 @@ header.brand h1 small::before {
   border-radius: 2px;
 }
 
-/* ───────────── Top-right Compact Viewer HUD ───────────── */
-#hud {
-  position: fixed;
-  top: 20px;
-  right: 22px;
-  z-index: 10;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 7px;
+/* ───────────── Layout: the stage (canvas) and the control panel ─────────────
+   Desktop: the panel is a column on the right; the stage is the space to its left.
+   Phone (≤ 760px): the panel is a sheet at the bottom; the stage is the space above it. */
+:root {
+  --panel-w: 340px;
+  --stage-top: 0px;
+  --stage-right: calc(var(--panel-w) + 32px);
+  --stage-bottom: 0px;
 }
 
-.hud-group {
+#hint {
+  position: fixed;
+  top: 24px;
+  right: calc(var(--stage-right) + 4px);
+  z-index: 10;
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+
+#view-switch {
+  position: fixed;
+  z-index: 10;
+  left: calc((100% - var(--stage-right)) / 2);
+  bottom: calc(var(--stage-bottom) + max(16px, env(safe-area-inset-bottom)));
+  transform: translateX(-50%);
   display: inline-flex;
-  align-items: center;
   gap: 2px;
   padding: 3px;
   background: var(--glass);
@@ -178,42 +194,311 @@ header.brand h1 small::before {
   box-shadow: var(--shadow-soft);
 }
 
-.hud-group button {
+#view-switch button {
   appearance: none;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
-  padding: 5px 10px;
+  white-space: nowrap;
+  min-height: 32px;
+  padding: 5px 12px;
   border-radius: 999px;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
 }
 
-.hud-group button:hover {
-  color: var(--ink);
-  background: rgba(34, 29, 36, 0.06);
-}
-
-.hud-group button.is-active {
+#view-switch button.is-active {
   background: var(--ink);
   color: #fff;
 }
 
-.hud-exprs button.is-active {
+#panel {
+  position: fixed;
+  z-index: 10;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: var(--panel-w);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--glass);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border: 1px solid var(--glass-border);
+  border-radius: 20px;
+  box-shadow: var(--shadow-soft);
+}
+
+#panel .tabs {
+  display: flex;
+  gap: 2px;
+  margin: 12px 12px 0;
+  padding: 3px;
+  background: rgba(34, 29, 36, 0.06);
+  border-radius: 999px;
+}
+
+#panel .tabs button {
+  flex: 1;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+#panel .tabs button[aria-selected='true'] {
+  color: var(--ink);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(34, 29, 36, 0.15);
+}
+
+/* Desktop has two tabs: Điều khiển (actions and expressions) and Camera. */
+#panel .tabs [data-tab='actions'],
+#panel .tabs [data-tab='expressions'] {
+  display: none;
+}
+
+.live-dot {
+  display: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: var(--crimson);
+}
+
+#camera-toggle[data-live='true'] .live-dot {
+  display: inline-block;
+}
+
+#panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 16px 14px 14px;
+}
+
+#panel-body section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#panel[data-tab='camera'] .sec-actions,
+#panel[data-tab='camera'] .sec-exprs,
+#panel:not([data-tab='camera']) .sec-camera {
+  display: none;
+}
+
+.sec-title {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+}
+
+.sec-title code,
+.log-head code {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Action cards: icon, name, code name and length; a bar fills while the action plays. */
+#actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+#actions button {
+  position: relative;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 18px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 9px;
+  row-gap: 1px;
+  align-items: center;
+  min-height: 52px;
+  padding: 8px 10px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(34, 29, 36, 0.14);
+  border-radius: 12px;
+  box-shadow: 0 2px 0 rgba(34, 29, 36, 0.08);
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+#actions button svg {
+  grid-row: 1 / 3;
+  color: var(--crimson);
+}
+
+.act-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.act-code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.act-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 3px;
+  background: var(--crimson);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+#actions button.is-playing {
+  border-color: var(--crimson);
+  background: #fff6f6;
+}
+
+#actions button.is-playing .act-progress {
+  animation: actProgress linear forwards;
+}
+
+@keyframes actProgress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+#actions button:active {
+  transform: scale(0.97);
+}
+
+#expr-switch {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+#expr-switch button {
+  min-height: 36px;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(34, 29, 36, 0.14);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+#expr-switch button.is-active {
+  color: #fff;
+  background: var(--crimson);
+  border-color: var(--crimson);
+}
+
+@media (hover: hover) {
+  #actions button:hover,
+  #expr-switch button:not(.is-active):hover,
+  .camera-actions button:hover,
+  .mirror-switch:hover {
+    border-color: rgba(196, 30, 46, 0.5);
+  }
+
+  #view-switch button:not(.is-active):hover,
+  #panel .tabs button[aria-selected='false']:hover {
+    color: var(--ink);
+  }
+}
+
+#panel button:focus-visible,
+#view-switch button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* The calls the buttons just made. */
+#command-log {
+  padding: 10px 14px 12px;
+  background: #231e25;
+  color: #f3e9e4;
+}
+
+.log-head {
+  margin: 0 0 4px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #b9a9ae;
+}
+
+#command-log ol {
+  min-height: 54px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+#command-log li {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: #b9a9ae;
+}
+
+#command-log li:last-child {
   color: #fff;
 }
 
-#hint {
-  margin: 1px 4px 0 0;
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--ink-muted);
-  letter-spacing: 0.01em;
-  pointer-events: none;
+#command-log li::before {
+  content: '› ';
+  color: #ff8a95;
+}
+
+#command-log li.log-empty {
+  font-family: var(--font-sans);
+  white-space: normal;
+  color: #b9a9ae;
+}
+
+#command-log li.log-empty::before {
+  content: none;
 }
 
 /* ───────────── Manga Speech Bubble ───────────── */
@@ -260,149 +545,14 @@ header.brand h1 small::before {
   }
 }
 
-/* ───────────── Bottom Floating Action Dock ───────────── */
-.dock-wrap {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: max(16px, env(safe-area-inset-bottom));
-  z-index: 10;
-  display: flex;
-  justify-content: center;
-  padding: 0 12px;
-  pointer-events: none;
-}
-
-#actions {
-  pointer-events: auto;
-  display: inline-flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  gap: 6px;
-  padding: 6px;
-  background: var(--glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--glass-border);
-  border-radius: 999px;
-  box-shadow: var(--shadow-soft);
-  max-width: 100%;
-}
-
-#actions button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 8px 14px;
-  min-height: 38px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.85);
-  border: 1.5px solid rgba(34, 29, 36, 0.16);
-  border-radius: 999px;
-  box-shadow: 0 2px 0 rgba(34, 29, 36, 0.12);
-  cursor: pointer;
-  transition: transform 130ms ease, background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 130ms ease;
-}
-
-#actions button .act-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--crimson);
-  transition: transform 150ms ease, color 140ms ease;
-}
-
-#actions button:hover {
-  background: #ffffff;
-  border-color: rgba(196, 30, 46, 0.48);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 10px -4px rgba(196, 30, 46, 0.25), 0 2px 0 rgba(196, 30, 46, 0.22);
-}
-
-#actions button:hover .act-icon {
-  transform: scale(1.08);
-}
-
-#actions button:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 rgba(34, 29, 36, 0.16);
-}
-
-#actions button.is-playing {
-  background: var(--crimson);
-  color: #ffffff;
-  border-color: var(--crimson);
-  box-shadow: 0 4px 14px -4px rgba(196, 30, 46, 0.55);
-}
-
-#actions button.is-playing .act-icon {
-  color: #ffffff;
-}
-
-/* ───────────── Responsive Layout (Compact & Phone 390px) ───────────── */
-@media (max-width: 760px) {
-  .hud-exprs,
-  .meta-tag {
-    display: none;
-  }
-
-  #actions {
-    border-radius: 22px;
-    padding: 5px;
-    gap: 5px;
-  }
-}
-
-@media (max-width: 520px) {
-  header.brand {
-    top: 14px;
-    left: 14px;
-  }
-
-  header.brand .kanji {
-    font-size: 24px;
-  }
-
-  #hud {
-    top: 14px;
-    right: 14px;
-  }
-
-  #hint {
-    display: none;
-  }
-
-  .dock-wrap {
-    bottom: max(12px, env(safe-area-inset-bottom));
-    padding: 0 8px;
-  }
-
-  #actions button {
-    padding: 7px 11px;
-    min-height: 38px;
-    font-size: 12.5px;
-    gap: 5px;
-  }
-}
-
 .no-anim *, .no-anim *::before, .no-anim *::after { transition: none !important; animation: none !important; }
-@media (max-width: 920px) {
-  #hud { top: 14px; right: 14px; gap: 5px; }
-  .hud-group button { font-size: 10.5px; padding: 4px 8px; }
-}
-
-.no-anim #actions, .no-anim .hud-group { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(255, 252, 248, 0.94); }
+.no-anim #panel, .no-anim #view-switch { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(255, 252, 248, 0.94); }
 
 /* ───────────── Loading screen (index.html #loader, driven by src/loading.ts) ───────────── */
 body.is-loading #stage,
-body.is-loading #hud,
-body.is-loading .dock-wrap {
+body.is-loading #hint,
+body.is-loading #view-switch,
+body.is-loading #panel {
   visibility: hidden;
 }
 
@@ -540,50 +690,26 @@ body.is-loading .dock-wrap {
   }
 }
 
-/* ───────────── Camera mode (index.html #camera-sheet and #camera-panel, src/main.ts) ───────────── */
-.hud-group button svg {
-  vertical-align: -2px;
-  margin-right: 4px;
-}
-
-#camera-toggle[aria-pressed='true'] {
-  background: var(--crimson);
-  color: #fff;
-}
-
-body.is-loading #camera-panel {
+/* ───────────── Camera mode (the Camera tab in #panel, src/main.ts) ───────────── */
+body.is-loading #self-view {
   visibility: hidden;
 }
 
-#camera-sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgba(34, 29, 36, 0.18);
+#camera-sheet,
+#camera-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 #camera-sheet[hidden],
-#camera-panel[hidden] {
+#camera-panel[hidden],
+#self-view[hidden] {
   display: none;
 }
 
-.sheet-card {
-  width: min(340px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 20px 22px 18px;
-  background: rgba(255, 252, 248, 0.97);
-  border: 1px solid var(--glass-border);
-  border-radius: 20px;
-  box-shadow: var(--shadow-soft);
-}
-
 .sheet-title {
-  margin: 0 0 2px;
+  margin: 0;
   font-family: var(--font-serif);
   font-size: 17px;
   font-weight: 700;
@@ -601,59 +727,26 @@ body.is-loading #camera-panel {
   font-weight: 600;
 }
 
-.sheet-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.sheet-actions button,
-.camera-actions button {
-  min-height: 38px;
-  padding: 8px 16px;
+.sheet-start {
+  align-self: flex-start;
+  min-height: 40px;
+  padding: 8px 20px;
   font: inherit;
   font-size: 13px;
   font-weight: 700;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.sheet-cancel {
-  color: var(--ink);
-  background: transparent;
-  border: 1.5px solid rgba(34, 29, 36, 0.16);
-}
-
-.sheet-start {
   color: #fff;
   background: var(--crimson);
   border: 0;
+  border-radius: 999px;
   box-shadow: 0 4px 14px -4px rgba(196, 30, 46, 0.55);
+  cursor: pointer;
 }
 
-.sheet-actions button:focus-visible,
-.camera-actions button:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-}
-
-#camera-panel {
-  position: fixed;
-  left: 22px;
-  bottom: 96px;
-  z-index: 10;
-  width: 216px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 6px;
-  background: var(--glass);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid var(--glass-border);
-  border-radius: 18px;
-  box-shadow: var(--shadow-soft);
+/* The self-view: in the Camera tab on desktop, a small picture over the stage elsewhere. */
+#self-view {
+  overflow: hidden;
+  border-radius: 12px;
+  background: rgba(34, 29, 36, 0.08);
 }
 
 #camera-video {
@@ -661,25 +754,29 @@ body.is-loading #camera-panel {
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: cover;
-  border-radius: 12px;
-  background: rgba(34, 29, 36, 0.08);
 }
 
 /* The self-view is a mirror, like every selfie camera. MediaPipe gets the frame as it is. */
-#camera-panel.is-mirrored #camera-video {
+#self-view.is-mirrored #camera-video {
   transform: scaleX(-1);
 }
 
-/* An error message has no video to show. */
-#camera-panel[data-state='error'] #camera-video,
-#camera-panel[data-state='error'] [data-camera='recenter'],
-#camera-panel[data-state='error'] [data-camera='mirror'] {
-  display: none;
+body > #self-view {
+  position: fixed;
+  z-index: 11;
+  top: 52px;
+  right: calc(var(--stage-right) + 4px);
+  width: 160px;
+  border: 2px solid #fff;
+  box-shadow: var(--shadow-soft);
 }
 
 #camera-status {
-  margin: 0 4px;
-  font-size: 12px;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
   color: var(--ink-muted);
@@ -689,41 +786,207 @@ body.is-loading #camera-panel {
   color: var(--crimson);
 }
 
+#camera-panel[data-state='tracking'] #camera-status::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--crimson);
+}
+
+.mirror-switch {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 12px;
+  padding: 10px 12px;
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.9);
+  border: 1.5px solid rgba(34, 29, 36, 0.14);
+  border-radius: 12px;
+  cursor: pointer;
+}
+
+.switch-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.switch-text {
+  grid-column: 1;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-muted);
+}
+
+.switch-knob {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(34, 29, 36, 0.22);
+  transition: background-color 150ms ease;
+}
+
+.switch-knob::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  transition: transform 150ms ease-out;
+}
+
+.mirror-switch[aria-checked='true'] .switch-knob {
+  background: var(--crimson);
+}
+
+.mirror-switch[aria-checked='true'] .switch-knob::after {
+  transform: translateX(14px);
+}
+
 .camera-actions {
-  display: flex;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 .camera-actions button {
-  flex: 1;
-  min-height: 36px;
-  padding: 6px 4px;
-  font-size: 11.5px;
+  min-height: 38px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
   color: var(--ink);
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.9);
   border: 1.5px solid rgba(34, 29, 36, 0.16);
+  border-radius: 999px;
+  cursor: pointer;
 }
 
-.camera-actions button[aria-pressed='true'] {
-  border-color: var(--crimson);
-  color: var(--crimson);
+/* An error message has no video, mirror or recenter. */
+#camera-panel[data-state='error'] .mirror-switch,
+#camera-panel[data-state='error'] [data-camera='recenter'] {
+  display: none;
 }
 
-@media (max-width: 520px) {
-  #camera-panel {
-    left: auto;
-    right: 14px;
-    bottom: auto;
-    top: 92px;
-    width: 148px;
+#camera-panel[data-state='error'] .camera-actions {
+  grid-template-columns: 1fr;
+}
+
+/* ───────────── Phone: the panel is a bottom sheet with three tabs ───────────── */
+@media (max-width: 760px) {
+  :root {
+    --sheet-h: 300px;
+    /* Below the brand header, so it does not cover her hair. */
+    --stage-top: 64px;
+    --stage-right: 0px;
+    --stage-bottom: var(--sheet-h);
   }
 
-  .camera-actions button {
-    font-size: 10.5px;
-  }
-
-  /* The red Camera button already says that tracking is on; keep the panel short. */
-  #camera-panel[data-state='tracking'] #camera-status {
+  .meta-tag,
+  #hint,
+  .sec-title,
+  .log-head,
+  .act-code {
     display: none;
+  }
+
+  header.brand {
+    top: 14px;
+    left: 14px;
+  }
+
+  header.brand .kanji {
+    font-size: 24px;
+  }
+
+  #view-switch {
+    bottom: calc(var(--stage-bottom) + 10px);
+  }
+
+  #view-switch button {
+    min-height: 30px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+  }
+
+  #panel {
+    top: auto;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: auto;
+    height: calc(var(--sheet-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    border-bottom: 0;
+    border-radius: 22px 22px 0 0;
+  }
+
+  #panel .tabs [data-tab='control'] {
+    display: none;
+  }
+
+  #panel .tabs [data-tab='actions'],
+  #panel .tabs [data-tab='expressions'] {
+    display: inline-flex;
+  }
+
+  #panel:not([data-tab='actions']) .sec-actions,
+  #panel:not([data-tab='expressions']) .sec-exprs {
+    display: none;
+  }
+
+  #panel-body {
+    padding: 12px 12px 10px;
+  }
+
+  #command-log {
+    order: -1;
+    padding: 7px 16px;
+  }
+
+  #command-log ol {
+    min-height: 18px;
+  }
+
+  #command-log li:not(:last-child) {
+    display: none;
+  }
+
+  #actions {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+
+  #actions button {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    row-gap: 4px;
+    min-height: 58px;
+    padding: 8px 2px 7px;
+    text-align: center;
+  }
+
+  #actions button svg {
+    grid-row: auto;
+  }
+
+  .act-name {
+    font-size: 11.5px;
+  }
+
+  body > #self-view {
+    top: 14px;
+    right: 14px;
+    width: 96px;
   }
 }
