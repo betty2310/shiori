@@ -32,15 +32,17 @@ export interface Action {
 
 /** Idle pose from the full-body art: right arm relaxed, left hand holds the book at her hip. */
 export const idlePose: Pose = {
-  upperArmR: [-0.10, 0, -0.30],
-  forearmR: [-0.20, 0.06, 0.06],
-  handR: [0.04, 0.12, 0.05],
-  gripR: [0.22, 0.16, 0],
-  upperArmL: [0.12, 0.26, 0.05],
-  forearmL: [-1.46, -0.28, -0.32],
-  handL: [0.16, 0.32, -0.18],
-  gripL: [0.68, 0.52, 0],
-  book: [1.12, 0.52, -0.20],
+  upperArmR: [-0.08, 0.06, -0.28],
+  forearmR: [-0.22, 0.06, 0.06],
+  handR: [0.04, 0.14, 0.06],
+  gripR: [0.65, 0.45, 0],
+  // Left arm holds book upright against left waist (viewer-right of gold buttons, clear of bust & bow), matching fullbody ref
+  upperArmL: [0.02, -0.10, 0.28],
+  forearmL: [-1.30, 0.16, -0.20],
+  handL: [-0.04, -0.18, -0.24],
+  gripL: [0.96, 0.72, 1],
+  book: [Math.PI / 2, Math.PI / 2 - 0.04, -0.20],
+  bookPos: [-0.048, -0.032, -0.024],
   thighL: [0, 0, 0.015],
   thighR: [0, 0, -0.015],
 };
@@ -59,14 +61,16 @@ const BOW: Pose = {
 };
 // The poster pose: book raised to hide her mouth, one red eye watching.
 const PEEK: Pose = {
-  upperArmL: [-0.46, 0.08, -0.12], forearmL: [-1.68, -0.08, 0], handL: [0.06, 0.05, 0.05],
-  gripL: [0.74, 0.62, 0], book: [2.15, Math.PI, 0.18],
-  head: [0.1, -0.1, -0.06], neck: [0.05, 0, 0],
+  upperArmL: [-0.96, -0.42, 0.18], forearmL: [-1.72, 0.14, -0.18], handL: [-0.06, -0.08, -0.16],
+  gripL: [0.94, 0.72, 2], book: [Math.PI / 2, Math.PI / 2 + 0.05, -0.18],
+  bookPos: [-0.048, -0.030, -0.024],
+  head: [0.08, -0.10, -0.06], neck: [0.04, 0, 0],
 };
 const READ: Pose = {
-  upperArmL: [-0.5, -0.45, 0.05], forearmL: [-1.32, 0, 0], handL: [0.05, 0.1, -0.05], gripL: [0.62, 0.5, 0],
-  book: [1.32, Math.PI / 2, 0],
-  upperArmR: [-0.5, 0.45, -0.05], forearmR: [-1.32, 0, 0], gripR: [0.55, 0.45, 0],
+  upperArmL: [-0.48, -0.24, 0.24], forearmL: [-1.36, 0.65, -0.10], handL: [0.12, 0.15, -0.14],
+  gripL: [0.90, 0.72, 1], book: [Math.PI / 2 - 0.20, Math.PI / 2 - 0.25, -0.08],
+  bookPos: [-0.048, -0.030, -0.024],
+  upperArmR: [-0.48, 0.16, -0.24], forearmR: [-1.36, -0.45, 0.12], handR: [0.10, -0.10, 0.14], gripR: [0.72, 0.55, 0],
   head: [0.32, 0, 0], neck: [0.1, 0, 0],
 };
 const THINK: Pose = { upperArmR: [-0.45, 0.3, -0.25], forearmR: [-2.2, 0, 0.3], handR: [0.3, 0, 0], head: [0.05, 0.15, 0.18] };

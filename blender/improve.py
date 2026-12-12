@@ -478,8 +478,45 @@ for i in np.where((vert_mat == SLEEVE) | (vert_mat == CUFF))[0]:
     me.vertices[i].co = bmwi @ (c + rad * shrink)
     cuff_adjusted += 1
 
+# Strip any VRoid Thumb/Finger weights from sleeve cuffs so curling fingers/thumb NEVER stretches cuff fabric!
+finger_vg_idx = {
+    body.vertex_groups[n].index
+    for n in body.vertex_groups.keys()
+    if any(k in n for k in ("Thumb", "Index", "Middle", "Ring", "Little"))
+}
+vg_lower = {"L": body.vertex_groups["J_Bip_L_LowerArm"].index, "R": body.vertex_groups["J_Bip_R_LowerArm"].index}
+vg_hand = {"L": body.vertex_groups["J_Bip_L_Hand"].index, "R": body.vertex_groups["J_Bip_R_Hand"].index}
+cleaned_weights = 0
+for i in np.where((vert_mat == SLEEVE) | (vert_mat == CUFF))[0]:
+    p = bmw @ me.vertices[i].co
+    if abs(p.x) < 0.28:
+        continue
+    side = "L" if p.x > 0 else "R"
+    v = me.vertices[i]
+    bad_w = sum(g.weight for g in v.groups if g.group in finger_vg_idx)
+    if bad_w > 0.0:
+        for gi in finger_vg_idx:
+            body.vertex_groups[gi].remove([int(i)])
+        # Reassign removed finger weight onto LowerArm (70%) + Hand (30%) so wrist bends cleanly
+        body.vertex_groups[vg_lower[side]].add([int(i)], bad_w * 0.70, "ADD")
+        body.vertex_groups[vg_hand[side]].add([int(i)], bad_w * 0.30, "ADD")
+        cleaned_weights += 1
+    # Also tighten any loose radial outliers on the left cuff near the wrist so no white flap pokes past the book
+    if side == "L":
+        a_ = bone_pos("J_Bip_L_LowerArm")
+        b_ = bone_pos("J_Bip_L_Hand")
+        axis = b_ - a_
+        t = (p - a_).dot(axis) / axis.length_squared
+        if t > 0.72:
+            c_pt = a_ + axis * min(t, 0.88)
+            rad = p - (a_ + axis * t)
+            max_r = 0.056 if t < 0.85 else 0.052
+            if rad.length > max_r:
+                rad = rad.normalized() * max_r
+            me.vertices[i].co = bmwi @ (c_pt + rad)
+
 me.update()
-log("adjusted sleeve cuff verts:", cuff_adjusted)
+log("adjusted sleeve cuff verts:", cuff_adjusted, "cleaned finger weights:", cleaned_weights)
 
 
 # ==============================================================================
@@ -564,8 +601,8 @@ def gl_to_bl(v):
     return Vector((v[0], -v[2], v[1]))
 
 def book_pt(x, y, z):
-    # Offset slightly toward torso (-z) and inward (-x) so left hand & fingers visibly cradle the bottom spine/cover
-    return gl_to_bl(book_head_gl + rz90 @ Vector((x - 0.010, y, z - 0.008)))
+    # Clean book local frame: x in [0, BW] (0=spine), y in [0, BH] (0=bottom), z in [-HT, +HT] (+HT=front cover)
+    return gl_to_bl(book_head_gl + rz90 @ Vector((x, y, z)))
 
 bm = bmesh.new()
 uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -605,9 +642,9 @@ def add_box(x0, x1, y0, y1, z0, z1, patch_name, uv_axes=(0, 1)):
 # Sleeker, better-proportioned vintage tome matching fullbody.png inset
 # Bottom edge sits right in the cupped palm (y_bot ~ -0.025)
 BW, BH = 0.138, 0.205
-Y0 = 0.004
+Y0 = 0.0
 Y1 = Y0 + BH
-HT = 0.0185  # half thickness
+HT = 0.0180  # half thickness (total thickness = 3.6 cm)
 COV = 0.0042
 
 # Front and back covers
@@ -647,7 +684,7 @@ for frac in (0.17, 0.39, 0.61, 0.83):
         add_face(pts, [(0.2, 0.2), (0.8, 0.2), (0.8, 0.8), (0.2, 0.8)], "gold")
 
 # Tiny crimson bookmark ribbon peeking from the bottom edge
-add_box(BW * 0.42, BW * 0.50, Y0 - 0.022, Y0 + 0.008, -0.0015, 0.0015, "red")
+add_box(BW * 0.58, BW * 0.65, Y0 - 0.014, Y0 + 0.006, -0.0015, 0.0015, "red")
 
 bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
 bm.normal_update()
