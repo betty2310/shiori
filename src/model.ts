@@ -255,7 +255,7 @@ export async function loadShiori(data: ArrayBuffer, url: string): Promise<Shiori
 
   // Proxy bones: plain nodes the animator turns, with the arms-down bind pose.
   const bones: Record<string, THREE.Object3D> = {};
-  for (const name of [...Object.keys(BONE_MAP), 'book', 'gripL', 'gripR']) {
+  for (const name of [...Object.keys(BONE_MAP), 'book', 'bookPos', 'gripL', 'gripR']) {
     bones[name] = new THREE.Object3D();
     bones[name].name = name;
   }
@@ -268,17 +268,21 @@ export async function loadShiori(data: ArrayBuffer, url: string): Promise<Shiori
   const q = new THREE.Quaternion();
   const tmp = new THREE.Matrix4();
   const parentInv = new THREE.Matrix4();
-  /** The book frame: arm-down hand frame · offset · book pose. */
-  const bookFrame = (euler: THREE.Euler, target: THREE.Matrix4) =>
-    target
+  const bookOff = new THREE.Vector3();
+  /** The book frame: arm-down hand frame · (offset + pose shift) · book pose. */
+  const bookFrame = (euler: THREE.Euler, pos: THREE.Euler | null, target: THREE.Matrix4) => {
+    bookOff.copy(BOOK_OFFSET);
+    if (pos) bookOff.x += pos.x, bookOff.y += pos.y, bookOff.z += pos.z;
+    return target
       .copy(handL.matrixWorld)
       .multiply(tmp.makeRotationFromQuaternion(ARM_UP.L))
-      .multiply(tmp.makeTranslation(BOOK_OFFSET))
+      .multiply(tmp.makeTranslation(bookOff.x, bookOff.y, bookOff.z))
       .multiply(tmp.makeRotationFromEuler(euler));
+  };
   // The book mesh is authored in that frame at rest, so book = frame(now) · frame(rest)⁻¹ · bone(rest).
   vrm.scene.updateMatrixWorld(true);
   const restToBook = new THREE.Matrix4();
-  if (bookNode) restToBook.copy(bookFrame(new THREE.Euler(), new THREE.Matrix4()).invert().multiply(bookNode.matrixWorld));
+  if (bookNode) restToBook.copy(bookFrame(new THREE.Euler(), null, new THREE.Matrix4()).invert().multiply(bookNode.matrixWorld));
   const bookWorld = new THREE.Matrix4();
 
   const syncPose = () => {
@@ -292,34 +296,75 @@ export async function loadShiori(data: ArrayBuffer, url: string): Promise<Shiori
       else if (name.startsWith('forearm') || name.startsWith('hand')) bone.quaternion.copy(ARM_UP[side]).multiply(q).multiply(ARM_DOWN[side]);
       else bone.quaternion.copy(q);
     }
-    // Natural finger curling driven by gripL / gripR proxy channels: [fingerCurl, thumbCurl, spread]
+    // Anatomical per-finger posing driven by gripL / gripR: [curl, thumbOpp, style]
+    //   style = 0: relaxed natural hand (graduated ulnar cascade + soft splay)
+    //   style = 1: idle book cradle (index reaches spine corner, middle-pinky wrap under bottom edge, thumb rests on front cover)
+    //   style = 2: peek/read book hold (fingers curve onto front/lower cover, thumb opposes behind)
     const applyGrip = (side: 'left' | 'right', vec: THREE.Euler) => {
-      const sign = side === 'left' ? -1 : 1;
+      const s = side === 'left' ? -1 : 1;
       const curl = vec.x;
       const thumb = vec.y;
+      const style = vec.z;
+      const w1 = Math.max(0, 1 - Math.abs(style - 1));
+      const w2 = Math.max(0, Math.min(1, style - 1));
+      const w0 = Math.max(0, 1 - w1 - w2);
+
+      // Per-finger [prox, inter, dist, splayY] targets for each style (radians before curl scaling)
+      // Natural human hands show an ulnar cascade: index least curled, pinky most curled.
+      const S0: [number, number, number, number][] = [
+        [0.18, 0.26, 0.16, 0.06],
+        [0.28, 0.38, 0.22, 0.01],
+        [0.40, 0.50, 0.28, -0.02],
+        [0.52, 0.62, 0.34, -0.06],
+      ];
+      const S1: [number, number, number, number][] = [
+        [0.36, 0.54, 0.38, 0.09], // index: cradles lower front rim & bottom spine corner
+        [0.52, 0.72, 0.48, 0.02], // middle: wraps firmly under bottom edge
+        [0.64, 0.84, 0.54, -0.02], // ring: supports underside
+        [0.74, 0.92, 0.58, -0.06], // little: natural ulnar tuck underneath
+      ];
+      const S2: [number, number, number, number][] = [
+        [0.24, 0.42, 0.32, 0.08], // index: rests gently higher along cover (poster pose)
+        [0.44, 0.64, 0.44, 0.01],
+        [0.58, 0.76, 0.50, -0.03],
+        [0.70, 0.86, 0.56, -0.07],
+      ];
+
       const fingers = ['Index', 'Middle', 'Ring', 'Little'] as const;
-      fingers.forEach((f, idx) => {
-        const k = curl * (0.88 + idx * 0.08);
+      fingers.forEach((f, i) => {
+        const proxA = (w0 * S0[i][0] + w1 * S1[i][0] + w2 * S2[i][0]) * curl;
+        const interA = (w0 * S0[i][1] + w1 * S1[i][1] + w2 * S2[i][1]) * curl;
+        const distA = (w0 * S0[i][2] + w1 * S1[i][2] + w2 * S2[i][2]) * curl;
+        const splayA = w0 * S0[i][3] + w1 * S1[i][3] + w2 * S2[i][3];
         const prox = humanoid.getNormalizedBoneNode(`${side}${f}Proximal` as VRMHumanBoneName);
         const inter = humanoid.getNormalizedBoneNode(`${side}${f}Intermediate` as VRMHumanBoneName);
         const dist = humanoid.getNormalizedBoneNode(`${side}${f}Distal` as VRMHumanBoneName);
-        if (prox) prox.rotation.set(0, 0, sign * k * 0.72);
-        if (inter) inter.rotation.set(0, 0, sign * k * 0.85);
-        if (dist) dist.rotation.set(0, 0, sign * k * 0.55);
+        // Proximal has subtle natural abduction/splay around Y and flexion around Z
+        if (prox) prox.rotation.set(0, -s * splayA, s * proxA);
+        if (inter) inter.rotation.set(0, 0, s * interA);
+        if (dist) dist.rotation.set(0, 0, s * distA);
       });
+
       const tMeta = humanoid.getNormalizedBoneNode(`${side}ThumbMetacarpal` as VRMHumanBoneName);
       const tProx = humanoid.getNormalizedBoneNode(`${side}ThumbProximal` as VRMHumanBoneName);
       const tDist = humanoid.getNormalizedBoneNode(`${side}ThumbDistal` as VRMHumanBoneName);
-      if (tMeta) tMeta.rotation.set(0, -sign * thumb * 0.35, sign * thumb * 0.25);
-      if (tProx) tProx.rotation.set(0, -sign * thumb * 0.30, sign * thumb * 0.25);
-      if (tDist) tDist.rotation.set(0, 0, sign * thumb * 0.40);
+      // Thumb opposition: rests gracefully along the front book cover without tucking under the palm
+      const metaX = (w0 * 0.08 + w1 * 0.10 + w2 * 0.20) * thumb;
+      const metaY = (w0 * 0.14 + w1 * 0.08 + w2 * 0.26) * thumb;
+      const metaZ = (w0 * 0.12 + w1 * 0.16 + w2 * 0.22) * thumb;
+      const proxY = (w0 * 0.10 + w1 * 0.08 + w2 * 0.16) * thumb;
+      const proxZ = (w0 * 0.12 + w1 * 0.14 + w2 * 0.20) * thumb;
+      const distZ = (w0 * 0.14 + w1 * 0.22 + w2 * 0.24) * thumb;
+      if (tMeta) tMeta.rotation.set(metaX, -s * metaY, s * metaZ);
+      if (tProx) tProx.rotation.set(0, -s * proxY, s * proxZ);
+      if (tDist) tDist.rotation.set(0, 0, s * distZ);
     };
     applyGrip('left', bones.gripL.rotation);
     applyGrip('right', bones.gripR.rotation);
 
     if (bookNode?.parent) {
       vrm.scene.updateMatrixWorld(true);
-      bookFrame(bones.book.rotation, bookWorld).multiply(restToBook);
+      bookFrame(bones.book.rotation, bones.bookPos.rotation, bookWorld).multiply(restToBook);
       parentInv.copy(bookNode.parent.matrixWorld).invert();
       tmp.multiplyMatrices(parentInv, bookWorld);
       tmp.decompose(bookNode.position, bookNode.quaternion, bookNode.scale);

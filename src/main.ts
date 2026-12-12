@@ -638,6 +638,37 @@ if (TEST) {
         syncHudState();
         dirty = true;
       },
+      setCamera: (pos: [number, number, number], target: [number, number, number]) => {
+        controls.target.set(...target);
+        camera.position.set(...pos);
+        controls.update();
+        dirty = true;
+      },
+      handBookDebug: () => {
+        shiori.root.updateMatrixWorld(true);
+        const h = shiori.vrm.humanoid;
+        const bookNode = shiori.vrm.scene.getObjectByName('J_Adj_L_Book');
+        const names = [
+          'leftHand',
+          'leftThumbMetacarpal', 'leftThumbProximal', 'leftThumbDistal',
+          'leftIndexProximal', 'leftIndexIntermediate', 'leftIndexDistal',
+          'leftMiddleProximal', 'leftMiddleIntermediate', 'leftMiddleDistal',
+          'leftRingProximal', 'leftRingIntermediate', 'leftRingDistal',
+          'leftLittleProximal', 'leftLittleIntermediate', 'leftLittleDistal',
+        ] as const;
+        const pts: Record<string, number[]> = {};
+        for (const n of names) {
+          const nd = h.getNormalizedBoneNode(n);
+          if (nd) pts[n] = nd.getWorldPosition(new THREE.Vector3()).toArray();
+        }
+        if (bookNode) {
+          pts.bookOrigin = bookNode.getWorldPosition(new THREE.Vector3()).toArray();
+          const m = bookNode.matrixWorld;
+          // Book local axes in glTF (bone was built with rz90 on glTF book coords, let's also return matrixWorld)
+          pts.bookMat = m.toArray();
+        }
+        return pts;
+      },
       pixelStats,
     },
   });
